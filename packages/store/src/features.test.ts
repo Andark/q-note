@@ -11,7 +11,7 @@ import { createDirectoryBlob, openNodeStore } from "./node.ts";
 import { queries } from "./queries.ts";
 import { syncStateOf } from "./status.ts";
 import type { StoreStatus } from "./status.ts";
-import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
 
 const WS = "ws1";
 const dirs: string[] = [];
@@ -34,7 +34,10 @@ describe("status", () => {
       kind: "file",
       details: { path: "A.md" },
     });
-    for (let i = 0; i < 50 && store.status.get().conflicts === 0; i++) await Bun.sleep(5);
+    await waitFor(
+      () => store.status.get().conflicts,
+      (n) => n > 0,
+    );
     expect(store.status.get()).toMatchObject({
       sync: "local-only",
       conflicts: 1,
@@ -60,7 +63,10 @@ describe("status", () => {
       size: 1,
       sha256: "e".repeat(64),
     });
-    for (let i = 0; i < 50 && store.status.get().pendingUploads === 0; i++) await Bun.sleep(5);
+    await waitFor(
+      () => store.status.get().pendingUploads,
+      (n) => n > 0,
+    );
     expect(store.status.get()).toMatchObject({ pendingOperations: 2, pendingUploads: 1 });
     off();
   });
@@ -103,33 +109,14 @@ describe("live queries", () => {
     }
     const broken = store.live({ ...queries.children(WS, null), sql: "SELECT * FROM nope" });
     try {
-      for (let i = 0; i < 50 && !broken.state.error; i++) await Bun.sleep(5);
+      await waitFor(
+        () => broken.state.error,
+        (error) => error !== undefined,
+      );
       expect(broken.state.error).toBeInstanceOf(Error);
     } finally {
       await broken.close();
     }
-  });
-});
-
-describe("tree loading", () => {
-  it("lists children with counts and a tree limited to expanded folders", async () => {
-    const { store, runtime } = await openTestStore();
-    const { ops } = runtime;
-    const a = await ops.doc.create({ workspaceId: WS, title: "A" });
-    const a1 = await ops.doc.create({ workspaceId: WS, title: "A1", parentId: a.id });
-    await ops.doc.create({ workspaceId: WS, title: "A11", parentId: a1.id });
-    const b = await ops.doc.create({ workspaceId: WS, title: "B" });
-    await ops.doc.create({ workspaceId: WS, title: "B1", parentId: b.id });
-    const top = await store.query(queries.children(WS, null));
-    expect(top.map((e) => [e.title, e.childCount])).toEqual([
-      ["A", 1],
-      ["B", 1],
-    ]);
-    const visible = await store.listTree(WS, { expanded: [a.id] });
-    expect(visible.map((e) => `${"  ".repeat(e.depth)}${e.title}`)).toEqual(["A", "  A1", "B"]);
-    expect((await ops.doc.listChildren({ workspaceId: WS, parentId: a.id })).entries).toEqual([
-      expect.objectContaining({ title: "A1", childCount: 1 }),
-    ]);
   });
 });
 

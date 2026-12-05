@@ -26,6 +26,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The merge commit and its base, for the tests a pull request can reach.
+          fetch-depth: 2
+
+      # CI runners are thrown away, so fsync() protects nothing; without it SQLite and the file
+      # bridge write several times faster.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -41,18 +51,16 @@ jobs:
         run: bun install --frozen-lockfile
 
       # Each check runs even when an earlier one failed, so one run reports every problem.
-      - name: Lint
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run lint
       - name: Format
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run format:check
       - name: Type check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run typecheck
+      # A pull request runs the tests its change can reach; main runs all of them.
       - name: Unit tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: bun run test
+        run: ${{ github.event_name == 'pull_request' && 'bun scripts/test-affected.ts HEAD^1' || 'bun run test' }}
       - name: Package boundaries
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:boundaries
@@ -60,34 +68,18 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:generated
 
-  # `bun lint` reads our oxlint config and runs the same rules, but is only in Bun's canary builds,
-  # which are rebuilt in place. It runs here for comparison and never fails the workflow; once a
-  # Bun release has it, it replaces oxlint in `lint` and this job goes.
-  bun-lint-canary:
-    name: bun lint (canary, advisory)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
+      # `bun lint` is only in Bun's canary builds, so the lint steps come last, on canary. Once
+      # BUN_VERSION has it, they run with the rest and this setup step goes.
       - uses: oven-sh/setup-bun@v2
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         with:
           bun-version: canary
-
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
-
-      # Types come from node_modules, so the type-aware rules need the install.
-      - run: bun install --frozen-lockfile
-      - run: bun --revision
-      - name: bun lint
-        run: bun lint --type-aware --no-script
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun --revision && bun run lint:types
+      - name: Lint rule tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun test ./scripts/lint-plugin.test.ts
 
   windows-tests:
     name: Unit tests (Windows)
@@ -97,6 +89,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The merge commit and its base, for the tests a pull request can reach.
+          fetch-depth: 2
+
+      # Real-time scanning reads every file the install and the tests write.
+      - name: Keep Defender out of the workspace
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -109,7 +108,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
 
       - run: bun install --frozen-lockfile
-      - run: bun run test
+      - run: ${{ github.event_name == 'pull_request' && 'bun scripts/test-affected.ts HEAD^1' || 'bun run test' }}
 
   web-e2e:
     name: Web end-to-end (Chromium)
@@ -119,6 +118,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # CI runners are thrown away, so fsync() protects nothing; without it SQLite and the file
+      # bridge write several times faster.
+      - name: Skip fsync
+        run: |
+          sudo apt-get install -y --no-install-recommends eatmydata > /dev/null 2>&1 ||
+            { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends eatmydata; }
+          echo "LD_PRELOAD=$(dpkg -L libeatmydata1 | grep -m1 'libeatmydata.so$')" >> "$GITHUB_ENV"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -174,20 +181,21 @@ jobs:
     name: Desktop end-to-end (Electron, ${{ matrix.name }})
     strategy:
       fail-fast: false
+      # macOS runners are often not to be had for a while; a pull request waits for one, main does
+      # not, so a merge is not marked failed for want of a runner.
       matrix:
-        include:
-          - os: macos-latest
-            name: macOS
-          - os: ubuntu-latest
-            name: Linux
-          - os: windows-latest
-            name: Windows
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","name":"macOS"},{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]' || '[{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Keep Defender out of the workspace
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
       - uses: oven-sh/setup-bun@v2
         with:

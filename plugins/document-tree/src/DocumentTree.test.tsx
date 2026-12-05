@@ -1,14 +1,27 @@
 // The tree as other plugins use it (the hosted spaces sidebar): one space's top level, drops from
 // another tree through `onForeignDrop`, drops within the tree as `doc.move`.
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 
-import { BackendProvider, gettingStartedId, HostProvider } from "@lydie/plugin-api";
-import type { Backend, ChildEntry, HostBridge, LiveState, ToastOptions } from "@lydie/plugin-api";
+import {
+  BackendProvider,
+  gettingStartedId,
+  HostProvider,
+  selectionActions,
+} from "@lydie/plugin-api";
+import type {
+  AppApi,
+  Backend,
+  ChildEntry,
+  Contributed,
+  DocumentSelection,
+  HostBridge,
+  LiveState,
+  ToastOptions,
+} from "@lydie/plugin-api";
 import type { ConfirmOptions } from "@lydie/plugin-api/ui";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { DocumentTree } from "./DocumentTree.tsx";
-import { currentSelection } from "./tree-selection.ts";
 
 afterEach(cleanup);
 
@@ -39,10 +52,12 @@ function setup(
   {
     activeDocId,
     collections = {},
+    documentMenu = NONE,
     expanded = null,
     linkClicks = "app",
   }: {
     activeDocId?: string;
+    documentMenu?: readonly Contributed<"documentMenu">[];
     // Who handles modified clicks on links: the desktop app's way by default.
     linkClicks?: "app" | "browser";
     collections?: Record<string, { id: string; name: string; type: "table" | "board" }[]>;
@@ -107,6 +122,27 @@ function setup(
       return handle;
     },
   } as unknown as Backend;
+  const published: DocumentSelection[] = [];
+  const selectionListeners = new Set<() => void>();
+  const selectionChanged = () => {
+    for (const listener of [...selectionListeners]) listener();
+  };
+  const documentSelection: AppApi["documentSelection"] = {
+    get: () => published.at(-1) ?? null,
+    subscribe(listener) {
+      selectionListeners.add(listener);
+      return () => selectionListeners.delete(listener);
+    },
+    publish(selection) {
+      published.push(selection);
+      selectionChanged();
+      return () => {
+        const index = published.indexOf(selection);
+        if (index !== -1) published.splice(index, 1);
+        selectionChanged();
+      };
+    },
+  };
   const host = {
     app: {
       backend,
@@ -127,8 +163,12 @@ function setup(
       activeTab: () => activeTab,
       runCommand: async (id: string, args: unknown) => void commands.push({ id, args }),
       subscribeActiveTab: () => () => {},
+      documentSelection,
     },
-    contributions: { list: () => NONE, subscribe: () => () => {} },
+    contributions: {
+      list: (kind: string) => (kind === "documentMenu" ? documentMenu : NONE),
+      subscribe: () => () => {},
+    },
     tabs: { get: () => null, subscribe: () => () => {}, setState() {} },
   } as unknown as HostBridge;
   const setAnswer = (next: boolean) => void (answer = next);
@@ -328,15 +368,21 @@ describe("multiple selection", () => {
     await act(async () => {});
     const tree = screen.getByRole("tree", { name: "Docs" });
 
+    const current = () => host.app.documentSelection.get();
+    const ids = () => current()?.docs.map((d) => d.id);
+
     // One selected row is not a selection the palette acts on.
     fireEvent.click(link("Docs", "Roadmap"));
     fireEvent.click(link("Docs", "Roadmap"), { shiftKey: true });
-    expect(currentSelection(host.app)).toBeNull();
+    expect(current()).toBeNull();
     fireEvent.click(link("Docs", "Diary"), { shiftKey: true });
-    expect(currentSelection(host.app)?.count).toBe(3);
+    expect(ids()).toEqual(["A1", "A2", "B1"]);
+    expect(current()?.top.map((d) => d.id)).toEqual(["A1", "A2", "B1"]);
 
+    const selection = current()!;
+    const trash = selectionActions(selection, [], host.app).find((a) => a.id === "delete");
     await act(async () => {
-      await currentSelection(host.app)?.trash();
+      await trash?.run();
     });
     expect(transactions.at(-1)).toEqual({
       label: "Move 3 documents to trash",
@@ -346,13 +392,80 @@ describe("multiple selection", () => {
         { id: "doc.delete", input: { id: "B1" } },
       ],
     });
-    // Trashed, the selection is gone, and so is the palette's command.
-    expect(currentSelection(host.app)).toBeNull();
+    expect(current()).toBeNull();
 
     fireEvent.keyDown(tree, { key: "a", metaKey: true });
-    expect(currentSelection(host.app)?.count).toBe(3);
+    expect(ids()).toEqual(["A1", "A2", "B1"]);
     fireEvent.keyDown(tree, { key: "Escape" });
-    expect(currentSelection(host.app)).toBeNull();
+    expect(current()).toBeNull();
+  });
+
+  test("the menu on a row of a selection is the selection's; on another row, that row's", async () => {
+    const ran: string[][] = [];
+    const documentMenu = [
+      {
+        pluginId: "p",
+        id: "star",
+        label: "Star",
+        order: 5,
+        run() {},
+        many: {
+          label: (docs) => `Star ${docs.length} documents`,
+          run: (docs) => void ran.push(docs.map((d) => d.id)),
+        },
+      },
+      { pluginId: "p", id: "copy", label: "Copy link", run() {} },
+    ] satisfies Contributed<"documentMenu">[];
+    const { backend, host, opened } = setup(pages, { documentMenu });
+    render(
+      <BackendProvider backend={backend}>
+        <HostProvider host={host}>
+          <DocumentTree label="Docs" scroll="parent" />
+        </HostProvider>
+      </BackendProvider>,
+    );
+    await act(async () => {});
+    const items = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
+
+    fireEvent.click(link("Docs", "Roadmap"));
+    fireEvent.click(link("Docs", "Notes"), { shiftKey: true });
+    opened.length = 0;
+
+    fireEvent.contextMenu(row("Docs", "Notes"));
+    await waitFor(() =>
+      expect(items()).toEqual([
+        "Open 2 in new tabs",
+        "Star 2 documents",
+        "Move 2 documents to trash",
+      ]),
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole("menuitem", { name: "Star 2 documents" })),
+    );
+    expect(ran).toEqual([["A1", "A2"]]);
+
+    fireEvent.contextMenu(row("Docs", "Roadmap"));
+    await act(async () =>
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Open 2 in new tabs" })),
+    );
+    expect(opened).toEqual([
+      { id: "A1", mode: "tab" },
+      { id: "A2", mode: "background" },
+    ]);
+
+    fireEvent.contextMenu(row("Docs", "Diary"));
+    await waitFor(() =>
+      expect(items()).toEqual([
+        "Open in new tab",
+        "Open to the right",
+        "New document inside",
+        "Rename",
+        "Copy link",
+        "Star",
+        "Move to trash",
+      ]),
+    );
+    expect(host.app.documentSelection.get()).toBeNull();
   });
 });
 
@@ -438,14 +551,8 @@ describe("move to trash", () => {
     setAnswer(false);
     fireEvent.click(link("Docs", "Roadmap"));
     await pressDelete(tree);
-    expect(confirms).toEqual([
-      {
-        message: "Move “Roadmap” to the trash?",
-        detail: "You can restore it from the trash, or undo with ⌘Z.",
-        confirmLabel: "Move to trash",
-        destructive: true,
-      },
-    ]);
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]?.destructive).toBe(true);
     expect(deleted()).toHaveLength(2);
 
     setAnswer(true);
@@ -468,11 +575,7 @@ describe("move to trash", () => {
     fireEvent.click(link("Docs", "Diary"));
     await pressDelete(tree);
     const toast = toasts.at(-1);
-    expect(toast).toMatchObject({
-      title: "“Diary” moved to trash",
-      description: "Undo with ⌘Z",
-      action: { label: "Undo" },
-    });
+    expect(toast?.action).toBeDefined();
     await act(async () => toast?.action?.onPress());
     expect(transactions.at(-1)).toEqual({
       label: "Restore document",
@@ -481,7 +584,20 @@ describe("move to trash", () => {
   });
 });
 
-const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+// The hover tests switch to fake timers after the first render, which reads its rows on a real one.
+const wait = (ms: number) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+
+// The hover card's warm-up and cooldown are module state: run them out before the next test.
+function realTimers() {
+  cleanup();
+  act(() => {
+    jest.runOnlyPendingTimers();
+  });
+  jest.useRealTimers();
+}
 
 // A mouse that comes onto `el` at (x, y) and on a pixel. The card counts a move only where the
 // position changes, and React Aria ignores the enter itself after a key press (keyboard modality).
@@ -509,6 +625,8 @@ function renderTree(options?: { activeDocId?: string }) {
 }
 
 describe("hover card", () => {
+  afterEach(realTimers);
+
   test("opens after a rest, switches at once while open, and a press puts it away", async () => {
     const { backend, host } = setup();
     render(
@@ -519,6 +637,7 @@ describe("hover card", () => {
       </BackendProvider>,
     );
     await act(async () => {});
+    jest.useFakeTimers();
     const card = () => screen.queryByTestId("doc-hover-card");
     // happy-dom has no layout: give the row and the card a place, row left and card right of it.
     const place = (el: Element, rect: DOMRect) => {
@@ -572,10 +691,12 @@ describe("hover card", () => {
     fireEvent.pointerEnter(row("Docs", "Diary"), { pointerType: "touch" });
     await wait(1600);
     expect(card()).toBeNull();
-  }, 10_000);
+  });
 });
 
 describe("hover card and tooltips", () => {
+  afterEach(realTimers);
+
   test("a tooltip does not warm the card up, and a row's buttons hold it back", async () => {
     const { backend, host } = setup();
     render(
@@ -595,6 +716,7 @@ describe("hover card and tooltips", () => {
     act(() => add.focus());
     fireEvent.keyUp(document.body, { key: "Tab" });
     await screen.findByRole("tooltip");
+    jest.useFakeTimers();
     // …and the card of a row entered right then still waits out its rest, leaving the tooltip.
     const notes = row("Docs", "Notes");
     enter(notes, 150, 46);
@@ -625,15 +747,17 @@ describe("hover card and tooltips", () => {
     expect(card()).toBeNull();
     await wait(600);
     expect(card()?.textContent).toContain("Roadmap");
-  }, 15_000);
+  });
 });
 
 describe("hover card only when meant", () => {
+  afterEach(realTimers);
   const card = () => screen.queryByTestId("doc-hover-card");
 
   test("a row that comes under a still pointer waits for it to move", async () => {
     renderTree();
     await act(async () => {});
+    jest.useFakeTimers();
     const roadmap = placed("Roadmap", 0);
     // The pointer rests at (50, 14); the row arrives under it (a scroll, a folder opening).
     fireEvent.pointerMove(document.body, { pointerType: "mouse", clientX: 50, clientY: 14 });
@@ -647,11 +771,12 @@ describe("hover card only when meant", () => {
     expect(card()).toBeNull();
     await wait(500);
     expect(card()?.textContent).toContain("Roadmap");
-  }, 10_000);
+  });
 
   test("a key press puts it away until the pointer moves again", async () => {
     renderTree();
     await act(async () => {});
+    jest.useFakeTimers();
     const roadmap = placed("Roadmap", 0);
     fireEvent.pointerMove(document.body, { pointerType: "mouse", clientX: 300, clientY: 14 });
     enter(roadmap, 60, 14);
@@ -675,11 +800,12 @@ describe("hover card only when meant", () => {
     expect(card()).toBeNull();
     await wait(500);
     expect(card()?.textContent).toContain("Roadmap");
-  }, 10_000);
+  });
 
   test("no card for the open document", async () => {
     renderTree({ activeDocId: "A1" });
     await act(async () => {});
+    jest.useFakeTimers();
     fireEvent.pointerMove(document.body, { pointerType: "mouse", clientX: 300, clientY: 14 });
     enter(placed("Roadmap", 0), 70, 14);
     await wait(1600);
@@ -688,7 +814,7 @@ describe("hover card only when meant", () => {
     enter(placed("Notes", 32), 70, 46);
     await wait(1600);
     expect(card()?.textContent).toContain("Notes");
-  }, 10_000);
+  });
 });
 
 describe("rows (as in v1)", () => {

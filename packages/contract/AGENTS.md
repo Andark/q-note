@@ -62,7 +62,7 @@ Operations (mutations marked M; `undo` none marked ✗):
 
 | Area       | Ids                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| doc        | create M, rename M, move M, delete M (to trash), restore M, purge M✗, setProperties M, updateBody M, update M (composite), get, listTree, listChildren, search, backlinks, blockBacklinks, unlinkedMentions, unresolvedLinks, listVersions, getVersion, restoreVersion M                                                                                                                                                                                                                                               |
+| doc        | create M, rename M, move M, delete M (to trash), restore M, purge M✗, setProperties M, deletePropertyValue M (composite; a value from every page outside a collection owning the key), updateBody M, update M (composite), get, listTree, listChildren, search, backlinks, blockBacklinks, unlinkedMentions, unresolvedLinks, listVersions, getVersion, restoreVersion M                                                                                                                                               |
 | trash      | list, empty M✗                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | attachment | create M, delete M (to trash), restore M, purge M✗, get, list                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | history    | listSessions, listBySession, undoSession M (composite)                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -224,15 +224,15 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   `{ id, name, enabled (default true), trigger, actions (1..10) }`. `AutomationTrigger`:
   `{ type: "pageAdded" }` | `{ type: "valueChanged", propertyId, to?: { op, value? } }` (`to`: only
   when the new value matches, as a filter condition). `AutomationAction`: `setValues { on?: "page" |
-  { relationPropertyId }, values }` | `addPage { databaseId, title? ("{Property}" fills in a value),
-  values?, linkBack? (a relation of the new page's collection) }`. `AutomationValue`: a
+{ relationPropertyId }, values }` | `addPage { databaseId, title? ("{Property}" fills in a value),
+values?, linkBack? (a relation of the new page's collection) }`. `AutomationValue`: a
   `PropertyValue`, `{ now }`, `{ today, amount?, unit? }`, `{ me }`, `{ copy: ref }` (a value of the
   page that set it off), `{ add: n }`. Strict, flat schemas (no recursion, no defaults but `enabled`).
 - Set with `database.update({ automations })` (all of them; null clears), not an MCP tool. Inputs name
   properties by id, key or name; stored configs hold ids.
 - `button` property type: no value (not stored, never sorted, grouped or filtered: `operatorsFor` is
   empty), `config.button = ButtonConfig { label?, actions }`. `database.pressButton { propertyId,
-  rowId }` → `{ changed, created }` (composite; REST `POST /database-rows/{rowId}/press`, CLI
+rowId }` → `{ changed, created }` (composite; REST `POST /database-rows/{rowId}/press`, CLI
   `db row press`). Not an MCP tool: the tool list is at its budget and agents can set the same values
   with `write_database_rows`. For the same reason `change_database_schema` takes
   `PropertyConfigAgentInput` (no `button`); a config without it keeps the button's actions.
@@ -305,7 +305,7 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
   or unique id (`RowRef`, "LYD-12"). The runtime resolves them to ids (`database/refs.ts`); stored
   configs hold ids only.
 - `doc.updateBody` `edits` are `BodyEdit { type?: replace | insertBefore | insertAfter | prepend |
-  append, oldStr?, newStr, replaceAll? }` (Linear's `patch`), all or nothing. Old
+append, oldStr?, newStr, replaceAll? }` (Linear's `patch`), all or nothing. Old
   `{ oldStr, newStr }` edits are replacements, as before.
 - `database.writeRows` takes `markdown` per row and returns `rows: WrittenRow[]` (id, title,
   uniqueId, action). `ViewResult.hasMore` is set by `database.query`.
@@ -320,7 +320,7 @@ rewrites the rows that use it in one undoable step. Deleting a property keeps th
 The one writer of the local folder layout, shared by the file bridge and every export
 (`planFolder` and `frontmatterBlock` are in `@lydie/contract/files`; the rest in the main entry):
 `planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder? })` → `{ entries,
-keyOf(id), attachmentLink(documentId, link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
+keyOf(id), attachmentLink(documentId, link), databaseLink(link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
 database's own note is `optional`), `.base` files, attachments (once per SHA-256) and empty database
 folders; `meta()` gives `.lydie/workspace.json`, `ids.json`, `order.json` and `attachments.json`.
 Rules are bridge-fs's "On-disk rules": file name = title (`fileNameFor`, `uniqueName`
@@ -330,7 +330,9 @@ case-insensitive, the attachments folder reserved at the top), relation and file
 it), `baseDefinitionOf`, `baseFileFor`, `compareNames`, `titleOf`. Hosted bodies can name a file
 by id (`attachment:<id>`, the API's `…/attachments/<id>/…` URLs; `attachmentIdIn(ref)`):
 `attachmentLink` gives what such a link becomes in the folder (the vault path in a wikilink or
-embed, the path relative to the note in a Markdown link). `sections: { list: [{ id, name }], of(id) }`
+embed, the path relative to the note in a Markdown link). Pages outside a folder embed a database
+by id (`![[<id>.base]]`): `databaseLink` gives `<Name>.base` instead, unless another note has that
+name (then the id stays, which Lydie still resolves). `sections: { list: [{ id, name }], of(id) }`
 groups top-level documents into a folder per section, in list order, after the top-level
 documents without one (the core: a folder per teamspace, "Private", "Shared with you"; a
 workspace's one shared space has none, its pages are the top level); a section folder keeps its
@@ -362,7 +364,7 @@ each link as written, with `target` (the live document it resolves to, with its 
   default; set `"expose"` when the server's user is its operator. Also exported: `mcpResult`,
   `mcpErrorResult`, `unknownKey`. Servers only supply `execute(op, input)` and the connection
   (`call(name, args, execute, connection)`: `{ workspaceId?, workspaces?, sessionId?, whoami?,
-  docUrl? }`). Don't copy this logic into a server.
+docUrl? }`). Don't copy this logic into a server.
 - Document links (LYD-446): with `connection.docUrl(workspaceId, { id, title })`, the dispatcher
   adds `url` to every object in a result with a UUID `id` and a string `title` (`withDocUrls`;
   never inside a document's `properties`), in the object's own `workspaceId`, else the call's.
@@ -402,7 +404,7 @@ each link as written, with `target` (the live document it resolves to, with its 
   pageCount), `TemplateSlug` (an enum of the slugs), `templateSummary(slug)`. The pages are only in
   `@lydie/contract/templates` (`templateBundle(slug)`, `TEMPLATE_BUNDLES`), so the main entry does
   not load them (`files.test.ts`). `template.install` (`install_template`, `POST
-  /workspaces/{workspaceId}/templates/{template}/install`, `lydie template install`; composite,
+/workspaces/{workspaceId}/templates/{template}/install`, `lydie template install`; composite,
   undoable): `{ workspaceId, template, parentId (null: top level), teamspaceId? }` →
   `{ document (the top page), documents }`. It takes a slug, never content or a URL, so the core
   fetches nothing a caller names.
@@ -414,9 +416,9 @@ each link as written, with `target` (the live document it resolves to, with its 
 ## Activity (LYD-304)
 
 - `Activity` (`src/activity.ts`): one row of the workspace activity log. `{ id, workspaceId,
-  actor: Actor, sessionId | null, type: ActivityType, targetId | null (document, attachment or
-  database; null for a change to the workspace itself), targetTitle | null (an attachment's
-  filename), data: ActivityData, count, firstAt, lastAt }`. `ActivityData` is small and typed:
+actor: Actor, sessionId | null, type: ActivityType, targetId | null (document, attachment or
+database; null for a change to the workspace itself), targetTitle | null (an attachment's
+filename), data: ActivityData, count, firstAt, lastAt }`. `ActivityData` is small and typed:
   `title`/`previousTitle` (rename), `parentId`/`previousParentId` (create, move; attachment.created:
   the document), `keys` (property changes), `change` (database.changed), `count` (delete/restore/
   purge; documents a publication run published). Never bodies, property values, operation inputs
@@ -427,12 +429,12 @@ each link as written, with `target` (the live document it resolves to, with its 
   connected apps, connections and publications, backups). They are not events: nothing emits
   them, so peers and webhooks never see them; keep the two lists separate. Their rows say what
   they are about in `data.subject` (`ActivitySubject { kind: user | invitation | workspace |
-  teamspace | token | app | connection | publication | shareLink, id, name | null }`, the name at
+teamspace | token | app | connection | publication | shareLink, id, name | null }`, the name at
   the time) plus `teamspace`, `previousName`, `slug`, `role`/`previousRole`, `level`/
   `previousLevel`, `visibility`/`previousVisibility`, `restricted`, `service`, `scopes`,
   `frequency`, `failed`. `doc.moved` may carry `teamspace` (moved to another space; null: Private).
 - `activity.list` (query, `docs:read`): input `{ workspaceId, limit (1..200, default 50), cursor?,
-  actors?: ActorRef[], types?: ActivityType[], targetId?, sessionId?, search? }`, output
+actors?: ActorRef[], types?: ActivityType[], targetId?, sessionId?, search? }`, output
   `{ items: Activity[], nextCursor: string | null }`, newest first by `lastAt`, then `id`. REST
   `POST /workspaces/{workspaceId}/activity/query` (POST because of the list filters: GET query
   parameters must be primitives), MCP `list_activity`, CLI `lydie activity list`.

@@ -114,7 +114,7 @@ e2e/                          Playwright-on-Electron tests against the built app
   window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
   nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
 - A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder's
-  canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
+canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
   be synced), its database or its sync.
 - Each chat's agent is a child process, started in `userData/agents/<chat id>/` (empty: the agent
   reaches the notes through MCP, not as files) with the login shell's PATH (macOS and Linux;
@@ -219,7 +219,9 @@ run's first argument is the app path). On Windows the scheme is registered as `L
 so a link can never pass a Chromium switch. A second start with nothing to open brings the last
 window forward. Windows' AppUserModelID is `co.lydie.app` (electron-builder's appId;
 `co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
-windows shown inactive and never focused, no background throttling; the e2e launches set it through
+windows shown inactive and never focused, no background throttling, and Chromium's
+`disable-backgrounding-occluded-windows` and `disable-renderer-backgrounding`, without which a
+covered window gets no frames and closing dialogs never finish; the e2e launches set it through
 `e2e/env.ts`, `LYDIE_E2E_FOREGROUND=1` turns it off to watch a run), `LYDIE_USER_DATA` (profile
 directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents chats offer, as JSON), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
 the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
@@ -415,7 +417,8 @@ allows https for its own fetches.
   Windows) with "[lydie] databases closed" and exit code 0. The release workflow runs it on every
   build.
 - SIGTERM/SIGINT quit like Cmd+Q: `will-quit` waits for every vault (including ones whose last
-  window just closed) and logs "[lydie] databases closed".
+  window just closed, or still opening) and for `state.json`'s write, and logs "[lydie] databases
+  closed".
 
 ## Releases and updates
 

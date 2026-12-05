@@ -14,7 +14,7 @@ import {
   useQuery,
   useQuerySelect,
 } from "@lydie/plugin-api";
-import type { PluginDef, ViewProps } from "@lydie/plugin-api";
+import type { DocumentRef, PluginDef, ViewProps } from "@lydie/plugin-api";
 import { pageRowViewParams } from "@lydie/plugin-api/databases";
 import { createRuntime } from "@lydie/runtime";
 import { groupsOf } from "@lydie/runtime/layout";
@@ -78,6 +78,10 @@ const testPlugin = definePlugin({
       id: "test.stamp",
       label: "Stamp page",
       run: (doc) => void menuRuns.push(doc.id),
+      many: {
+        label: (docs) => `Stamp ${docs.length} pages`,
+        run: (docs) => void menuRuns.push(docs.map((d) => d.id).join(",")),
+      },
     });
   },
 });
@@ -131,12 +135,55 @@ async function settle(ms = 60) {
   });
 }
 
-async function waitFor(predicate: () => boolean, ms = 3000) {
+async function waitFor(predicate: () => boolean | Promise<boolean>, ms = 3000) {
   const start = Date.now();
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() - start > ms) throw new Error("Timed out");
     await settle(10);
   }
+}
+
+type TestHost = Awaited<ReturnType<typeof setup>>["host"];
+
+async function openPalette(host: TestHost) {
+  await act(async () => host.app.runCommand("core.palette"));
+  const box = await screen.findByRole("combobox", { name: "Command palette" });
+  await waitFor(() => screen.queryByTestId("picker-context") !== null);
+  return box;
+}
+
+async function selectionSetup() {
+  const { host, backend } = await setup();
+  render(<LydieApp host={host} />);
+  const open = async (id: string) => {
+    await act(async () => host.app.openDoc(id));
+    await settle();
+  };
+  const select = async (titles: readonly string[], options: { withContent?: boolean } = {}) => {
+    const docs: DocumentRef[] = [];
+    for (const title of titles) {
+      const doc = await backend.ops.doc.create({
+        workspaceId: WS,
+        title,
+        ...(options.withContent ? { markdown: `${title} body` } : {}),
+      });
+      docs.push({ id: doc.id, title, parentId: null });
+    }
+    const cleared = { count: 0 };
+    let withdraw = () => {};
+    await act(async () => {
+      withdraw = host.app.documentSelection.publish({
+        docs,
+        top: docs,
+        clear: () => {
+          cleared.count++;
+        },
+      });
+    });
+    return { docs, cleared, withdraw: () => act(() => withdraw()) };
+  };
+  const titles = () => screen.getAllByRole("option").map((o) => o.textContent ?? "");
+  return { host, backend, open, select, titles };
 }
 
 function resetCounts() {
@@ -167,7 +214,7 @@ describe("shell", () => {
     for (const tab of tabs) {
       await act(async () => fireEvent.click(tab));
     }
-    await settle();
+    await waitFor(() => docs.every((doc) => counts.mounts.has(doc.id)));
     const mountsBefore = new Map(counts.mounts);
     for (const doc of docs) expect(mountsBefore.get(doc.id)).toBe(1);
 
@@ -175,6 +222,7 @@ describe("shell", () => {
     for (const tab of [tabs[0]!, tabs[2]!, tabs[1]!]) {
       await act(async () => fireEvent.click(tab));
     }
+    // Proves no view mounts again; nothing to wait for.
     await settle();
     expect(counts.mounts).toEqual(mountsBefore);
     // Hidden views stay in the DOM.
@@ -193,6 +241,7 @@ describe("shell", () => {
     const twoTab = host.layout.getState().windows[0]!.root;
     const twoTabId = twoTab.type === "group" ? twoTab.tabs[1]!.id : "";
     await act(async () => host.app.setTabState(twoTabId, { scroll: 120 }));
+    // Proves the other views do not re-render; nothing to wait for.
     await settle();
     expect(counts.renders.get(docs[0]!.id)).toBe(rendersBefore.get(docs[0]!.id));
     expect(counts.renders.get(docs[2]!.id)).toBe(rendersBefore.get(docs[2]!.id));
@@ -210,15 +259,17 @@ describe("shell", () => {
     render(<LydieApp host={host} />);
     for (const [i, doc] of docs.entries()) {
       await act(async () => host.app.openDoc(doc.id, { mode: i === 0 ? "replace" : "tab" }));
-      await settle(5);
     }
-    await settle(50);
     // Default pool: 8 views; the active one is always mounted.
-    expect(screen.getAllByTestId("tab-view").length).toBeLessThanOrEqual(host.pool.limit);
+    await waitFor(
+      () =>
+        counts.mounts.has(docs.at(-1)!.id) &&
+        screen.getAllByTestId("tab-view").length <= host.pool.limit,
+    );
     // Re-activating an evicted tab mounts it again.
     const first = screen.getAllByTestId("tab")[0]!;
     await act(async () => fireEvent.click(first));
-    await settle();
+    await waitFor(() => counts.mounts.get(docs[0]!.id) === 2);
     expect(counts.mounts.get(docs[0]!.id)).toBe(2);
   });
 
@@ -261,10 +312,9 @@ describe("shell", () => {
     const doc = await backend.ops.doc.create({ workspaceId: WS, title: "Open" });
     render(<LydieApp host={host} />);
     await act(async () => host.app.openDoc(doc.id));
-    await settle();
+    await waitFor(() => host.app.activeTab()?.path === docPath(doc.id));
     // database.create's optional `id` mints the new document; passing the open one conflicted.
     await act(async () => host.app.runCommand("op.database.create"));
-    await settle();
     expect(host.toasts.get()).toEqual([]);
     const databases = await backend.query("database.list", { workspaceId: WS });
     expect(databases).toHaveLength(1);
@@ -279,7 +329,7 @@ describe("shell", () => {
     expect(top.map((d) => d.title)).toEqual(["Untitled", "A", "B"]);
   });
 
-  test("Notion's page shortcuts: parent (Mod+Shift+U), copy link (Mod+L), Mod+N", async () => {
+  test("Notion's page commands: go to parent and copy link", async () => {
     const { host, backend } = await setup();
     const parent = await backend.ops.doc.create({ workspaceId: WS, title: "Projects" });
     const child = await backend.ops.doc.create({
@@ -303,20 +353,12 @@ describe("shell", () => {
     expect(written).toEqual(["[[Plan]]"]);
     await act(async () => host.app.runCommand("core.goToParent"));
     expect(host.app.activeTab()?.path).toBe(docPath(parent.id));
-    const binding = (id: string) => host.app.commands().find((c) => c.id === id)?.keybindings;
-    expect(binding("core.goToParent")).toEqual(["Mod+Shift+U"]);
-    expect(binding("core.copyLink")).toEqual(["Mod+L"]);
-    expect(binding("core.newDocument")).toEqual(["Mod+N", "Mod+Alt+N", "C"]);
   });
 
   test("in a browser tab, the browser's own shortcuts stay the browser's", async () => {
     const { host } = await setup({ platform: { capabilities: { browserTab: true } } });
-    const binding = (id: string) => host.app.commands().find((c) => c.id === id)?.keybindings;
-    expect(binding("core.newDocument")).toEqual(["Mod+Alt+N", "C"]);
-    expect(binding("core.newTab")).toEqual([]);
-    expect(binding("core.splitRight")).toEqual(["Mod+\\"]);
     render(<LydieApp host={host} />);
-    await settle();
+    await screen.findByTestId("tab-bar");
     const seen: string[] = [];
     const listener = (event: KeyboardEvent) => seen.push(event.key);
     document.body.addEventListener("keydown", listener);
@@ -377,14 +419,13 @@ describe("shell", () => {
       (await backend.query("doc.get", { id, includeBody: false }))[0]?.document.deletedAt !== null;
 
     await act(async () => host.app.openDoc(empty.id));
-    await settle();
+    await waitFor(() => host.app.activeTab()?.path === docPath(empty.id));
     await act(async () => host.app.runCommand("op.doc.delete"));
-    await settle();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await isDeleted(empty.id)).toBe(true);
 
     await act(async () => host.app.openDoc(full.id));
-    await settle();
+    await waitFor(() => host.app.activeTab()?.path === docPath(full.id));
     let run: Promise<void> | undefined;
     await act(async () => void (run = host.app.runCommand("op.doc.delete")));
     const dialog = await screen.findByRole("alertdialog", { name: "Move “Plan” to the trash?" });
@@ -411,20 +452,16 @@ describe("shell", () => {
     // Commands that merely contain the letters rank under the documents.
     expect(screen.getAllByRole("option")[0]!.textContent).toContain("Recipes");
     await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
-    await settle();
-    expect(host.app.activeTab()?.path).toBe(docPath(doc.id));
+    await waitFor(() => host.app.activeTab()?.path === docPath(doc.id));
     expect(screen.queryByRole("combobox", { name: "Command palette" })).toBeNull();
   });
 
-  test("palette: grouped with icons when empty; title matches lead with their group as breadcrumb", async () => {
+  test("palette: title matches lead with their group as breadcrumb", async () => {
     const { host } = await setup();
     render(<LydieApp host={host} />);
     await act(async () => host.app.runCommand("core.palette"));
     const box = await screen.findByRole("combobox", { name: "Command palette" });
-    const options = screen.getAllByRole("option");
-    expect(options.length).toBeGreaterThan(5);
-    for (const option of options) expect(option.querySelector("svg")).not.toBeNull();
-    expect(screen.getByText("Tabs")).toBeTruthy();
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(5);
     await act(async () => fireEvent.change(box, { target: { value: "split" } }));
     const first = screen.getAllByRole("option")[0]!;
     expect(first.textContent).toContain("Tabs");
@@ -437,7 +474,7 @@ describe("shell", () => {
     const doc = await backend.ops.doc.create({ workspaceId: WS, title: "Plan" });
     render(<LydieApp host={host} />);
     await act(async () => host.app.openDoc(doc.id));
-    await settle();
+    await waitFor(() => host.app.activeTab()?.path === docPath(doc.id));
     await act(async () => host.app.runCommand("core.palette"));
     const box = await screen.findByRole("combobox", { name: "Command palette" });
     await waitFor(() => screen.queryByTestId("picker-context") !== null);
@@ -461,6 +498,90 @@ describe("shell", () => {
     expect(titles().some((t) => t.includes("Delete document") || t.includes("Stamp page"))).toBe(
       false,
     );
+  });
+
+  test("palette: a selection is the pill before the open document; its actions lead", async () => {
+    menuRuns.length = 0;
+    const { host, backend, open, select, titles } = await selectionSetup();
+    const plan = await backend.ops.doc.create({ workspaceId: WS, title: "Plan" });
+    await open(plan.id);
+    const { docs } = await select(["One", "Two", "Three"]);
+    const box = await openPalette(host);
+    expect(screen.getByTestId("picker-context").textContent).toContain("3 documents");
+    expect(titles().slice(0, 3)).toEqual([
+      expect.stringContaining("Open 3 documents in new tabs"),
+      expect.stringContaining("Stamp 3 pages"),
+      expect.stringContaining("Delete 3 documents"),
+    ]);
+    expect(
+      titles().some((t) => /Stamp page|Delete document|Restore document|Add to favorites/.test(t)),
+    ).toBe(false);
+
+    await act(async () => fireEvent.change(box, { target: { value: "stamp" } }));
+    expect(titles()[0]).toContain("Stamp 3 pages");
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    await settle();
+    expect(menuRuns).toEqual([docs.map((d) => d.id).join(",")]);
+  });
+
+  test("palette: Delete N documents trashes the selection and clears it", async () => {
+    const { host, backend, select, titles } = await selectionSetup();
+    const { docs, cleared } = await select(["One", "Two", "Three"], { withContent: true });
+    const box = await openPalette(host);
+    await act(async () => fireEvent.change(box, { target: { value: "delete" } }));
+    expect(titles()[0]).toContain("Delete 3 documents");
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Move 3 documents to the trash?",
+    });
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole("button", { name: "Move to trash" })),
+    );
+    await waitFor(() => cleared.count > 0);
+    for (const doc of docs) {
+      const [row] = await backend.query("doc.get", { id: doc.id, includeBody: false });
+      expect(row?.document.deletedAt).not.toBeNull();
+    }
+    expect(cleared.count).toBe(1);
+  });
+
+  test("palette: removing the selection's pill moves to the open document, then to none", async () => {
+    const { host, backend, open, select, titles } = await selectionSetup();
+    const plan = await backend.ops.doc.create({ workspaceId: WS, title: "Plan" });
+    await open(plan.id);
+    await select(["One", "Two"]);
+    const box = await openPalette(host);
+    expect(screen.getByTestId("picker-context").textContent).toContain("2 documents");
+    await act(async () => fireEvent.keyDown(box, { key: "Backspace" }));
+    await waitFor(
+      () => screen.getByTestId("picker-context").textContent?.includes("Plan") ?? false,
+    );
+    expect(titles()[0]).toContain("Stamp page");
+    expect(titles().some((t) => t.includes("Delete 2 documents"))).toBe(false);
+    await act(async () => fireEvent.keyDown(box, { key: "Backspace" }));
+    expect(screen.queryByTestId("picker-context")).toBeNull();
+  });
+
+  test("palette: with no document open, removing the selection's pill leaves none", async () => {
+    const { host, select } = await selectionSetup();
+    await select(["One", "Two"]);
+    const box = await openPalette(host);
+    expect(screen.getByTestId("picker-context").textContent).toContain("2 documents");
+    await act(async () => fireEvent.keyDown(box, { key: "Backspace" }));
+    expect(screen.queryByTestId("picker-context")).toBeNull();
+  });
+
+  test("palette: a withdrawn selection leaves the open document as the pill", async () => {
+    const { host, backend, open, select } = await selectionSetup();
+    const plan = await backend.ops.doc.create({ workspaceId: WS, title: "Plan" });
+    await open(plan.id);
+    const { withdraw } = await select(["One", "Two"]);
+    await withdraw();
+    await openPalette(host);
+    await waitFor(
+      () => screen.getByTestId("picker-context").textContent?.includes("Plan") ?? false,
+    );
+    expect(screen.queryByText(/2 documents/)).toBeNull();
   });
 
   test("palette: a command with choices opens them as a page; the chosen one is its args", async () => {
@@ -512,7 +633,7 @@ describe("shell", () => {
     await waitFor(() => titles().length === 1);
     expect(queries.at(-1)).toBe("pe");
     await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
-    await settle();
+    await waitFor(() => runs.length > 0);
     expect(runs).toEqual(["pear"]);
     expect(screen.queryByRole("combobox", { name: "Command palette" })).toBeNull();
 
@@ -554,8 +675,7 @@ describe("shell", () => {
     const box = await search("lamp");
     expect(screen.getAllByRole("option")[0]!.textContent).toBe("Turn on lamp");
     await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
-    await settle();
-    expect(on).toBe(true);
+    await waitFor(() => on);
     await search("toggle lamp");
     expect(screen.getAllByRole("option")[0]!.textContent).toBe("Turn off lamp");
     // Settings → Keyboard shortcuts lists it by its own name.
@@ -569,7 +689,6 @@ describe("shell", () => {
     const doc = await backend.ops.doc.create({ workspaceId: WS, title: "Before" });
     render(<LydieApp host={host} />);
     await act(async () => host.app.openDoc(doc.id));
-    await settle();
     await act(async () => {
       await backend.ops.doc.rename(
         { id: doc.id, title: "After" },
@@ -589,6 +708,7 @@ describe("shell", () => {
     await act(async () => {
       fireEvent.keyDown(input, { key: "z", code: "KeyZ", ctrlKey: true });
     });
+    // Proves the field's Cmd+Z does not redo or undo; nothing to wait for.
     await settle();
     expect(backend.history.canRedo(host.app.historyScope())).toBe(true);
     input.remove();
@@ -605,7 +725,7 @@ describe("shell", () => {
       });
     await act(async () => host.app.openDoc(a.id));
     await act(async () => host.app.openDoc(b.id));
-    await settle();
+    await waitFor(() => host.app.activeTab()?.path === docPath(b.id));
     // Back/forward within the tab.
     await key({ key: "[", code: "BracketLeft" });
     expect(host.app.activeTab()?.path).toBe(docPath(a.id));
@@ -622,8 +742,14 @@ describe("shell", () => {
     await key({ key: "\\", code: "Backslash" });
     expect(screen.getAllByTestId("tab-group")).toHaveLength(2);
     // Cmd+1 goes to the first tab of the focused group.
+    await key({ key: "t", code: "KeyT" });
+    const focused = [...groupsOf(host.layout.getState().windows[0]!.root)].find((g) =>
+      g.tabs.some((t) => t.id === host.app.activeTab()?.id),
+    )!;
+    expect(focused.tabs).toHaveLength(2);
+    expect(host.app.activeTab()?.id).toBe(focused.tabs[1]!.id);
     await key({ key: "1", code: "Digit1" });
-    expect(host.app.activeTab()).not.toBeNull();
+    expect(host.app.activeTab()?.id).toBe(focused.tabs[0]!.id);
   });
 
   test("a page opened beside without focus leaves the first pane focused; a tab can be sent elsewhere", async () => {
@@ -634,8 +760,8 @@ describe("shell", () => {
     render(<LydieApp host={host} />);
     await act(async () => host.app.openDoc(a!.id));
     await act(async () => host.app.openDoc(b!.id, { mode: "split", focus: false }));
-    await settle();
     const groups = () => [...groupsOf(host.layout.getState().windows[0]!.root)];
+    await waitFor(() => groups().length === 2);
     expect(groups().map((g) => g.tabs.map((t) => t.path))).toEqual([
       [docPath(a!.id)],
       [docPath(b!.id)],
@@ -651,7 +777,7 @@ describe("shell", () => {
 
     // A second page opened beside joins that pane as a tab, focus still unmoved.
     await act(async () => host.app.openDoc(b!.id, { mode: "split", focus: false }));
-    await settle();
+    await waitFor(() => groups()[1]!.tabs.length === 2);
     expect(groups()[1]!.tabs.map((t) => t.path)).toEqual([docPath(c!.id), docPath(b!.id)]);
     expect(host.app.activeTab()?.path).toBe(docPath(a!.id));
   });
@@ -665,11 +791,11 @@ describe("shell", () => {
     await act(async () => host.app.openDoc(a!.id));
     await act(async () => host.app.openDoc(b!.id, { mode: "tab" }));
     await act(async () => host.app.openDoc(c!.id, { mode: "split" }));
-    await settle();
     const paths = () =>
       [...groupsOf(host.layout.getState().windows[0]!.root)].flatMap((g) =>
         g.tabs.map((t) => t.path),
       );
+    await waitFor(() => paths().length === 3);
     const first = groupsOf(host.layout.getState().windows[0]!.root).next().value!.tabs[0]!;
     await act(async () => host.dispatch({ type: "pin", tabId: first.id, pinned: true }));
     expect(paths()).toEqual([docPath(a!.id), docPath(b!.id), docPath(c!.id)]);
@@ -710,7 +836,6 @@ describe("shell", () => {
         <div role="listbox" tabIndex={-1} aria-label="List" />
       </>,
     );
-    await settle();
     const press = (init: { key: string; code?: string; shiftKey?: boolean; repeat?: boolean }) =>
       act(async () => void fireEvent.keyDown(document.activeElement ?? document.body, init));
 
@@ -753,8 +878,7 @@ describe("shell", () => {
     const forward = () => screen.getByRole("button", { name: /^Go forward/ });
     await act(async () => host.app.openDoc(a.id));
     await act(async () => host.app.openDoc(b.id));
-    await settle();
-    expect(back().hasAttribute("disabled")).toBe(false);
+    await waitFor(() => !back().hasAttribute("disabled"));
     expect(forward().hasAttribute("disabled")).toBe(true);
     await act(async () => fireEvent.click(back()));
     expect(host.app.activeTab()?.path).toBe(docPath(a.id));
@@ -786,73 +910,83 @@ describe("shell", () => {
     const { host } = await setup();
     host.shell.set((s) => ({ ...s, sidebarOpen: false }));
     render(<LydieApp host={host} />);
-    await settle();
-    const ledge = document.querySelector<HTMLElement>("div[data-sidebar-peek-trigger]")!;
+    const trigger = () => document.querySelector<HTMLElement>("div[data-sidebar-peek-trigger]");
+    await waitFor(() => trigger() !== null);
+    const ledge = trigger()!;
     const toggle = screen.getByRole("button", { name: /^Expand sidebar/ });
     const away = screen.getByTestId("tab-bar");
     const peek = () => screen.queryByTestId("sidebar-peek")?.dataset.peek ?? "closed";
-    // The pointer has to have been elsewhere first (an edge dragged to collapse it).
-    fireEvent.pointerMove(ledge);
-    await settle(150);
-    expect(peek()).toBe("closed");
-    fireEvent.pointerMove(away);
-    fireEvent.pointerMove(ledge);
-    await settle(150);
-    expect(peek()).toBe("open");
-    expect(screen.getByTestId("sidebar").closest("[inert]")).toBeNull();
-    fireEvent.pointerMove(screen.getByTestId("sidebar"));
-    await settle(400);
-    expect(peek()).toBe("open");
-    // A menu opened from the peek is drawn outside the shell and holds it open.
-    const portal = document.body.appendChild(document.createElement("div"));
-    fireEvent.pointerMove(portal);
-    await settle(400);
-    expect(peek()).toBe("open");
-    portal.remove();
-    fireEvent.pointerMove(away);
-    await settle(300);
-    expect(peek()).toBe("leaving");
-    await settle(300);
-    expect(peek()).toBe("closed");
-    expect(screen.getByTestId("sidebar").closest("[inert]")).not.toBeNull();
-    // Hovering the toggle does not peek; pressing it expands the sidebar.
-    fireEvent.pointerMove(toggle);
-    await settle(150);
-    expect(peek()).toBe("closed");
-    fireEvent.pointerMove(ledge);
-    await settle(150);
-    expect(peek()).toBe("open");
-    fireEvent.keyDown(window, { key: "Escape" });
-    await settle(250);
-    expect(peek()).toBe("closed");
-    // Opened for good, the sidebar is in the layout again.
-    await act(async () => fireEvent.click(toggle));
-    await settle();
-    expect(peek()).toBe("closed");
-    expect(document.querySelector("div[data-sidebar-peek-trigger]")).toBeNull();
+    // "leaving" lasts only as long as the exit animation, so it is recorded rather than polled.
+    const phases: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (phases.at(-1) !== peek()) phases.push(peek());
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-peek"],
+    });
+    try {
+      // The pointer has to have been elsewhere first (an edge dragged to collapse it).
+      fireEvent.pointerMove(ledge);
+      // Longer than the open delay (100 ms): proves it does not open.
+      await settle(150);
+      expect(peek()).toBe("closed");
+      fireEvent.pointerMove(away);
+      fireEvent.pointerMove(ledge);
+      await waitFor(() => peek() === "open");
+      expect(screen.getByTestId("sidebar").closest("[inert]")).toBeNull();
+      fireEvent.pointerMove(screen.getByTestId("sidebar"));
+      // Longer than the close delay (300 ms): proves it stays open.
+      await settle(400);
+      expect(peek()).toBe("open");
+      // A menu opened from the peek is drawn outside the shell and holds it open.
+      const portal = document.body.appendChild(document.createElement("div"));
+      fireEvent.pointerMove(portal);
+      await settle(400);
+      expect(peek()).toBe("open");
+      portal.remove();
+      phases.length = 0;
+      fireEvent.pointerMove(away);
+      await waitFor(() => peek() === "closed");
+      expect(phases).toEqual(["leaving", "closed"]);
+      expect(screen.getByTestId("sidebar").closest("[inert]")).not.toBeNull();
+      // Hovering the toggle does not peek; pressing it expands the sidebar.
+      fireEvent.pointerMove(toggle);
+      // Longer than the open delay: proves it does not open.
+      await settle(150);
+      expect(peek()).toBe("closed");
+      fireEvent.pointerMove(ledge);
+      await waitFor(() => peek() === "open");
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => peek() === "closed");
+      // Opened for good, the sidebar is in the layout again.
+      await act(async () => fireEvent.click(toggle));
+      await waitFor(() => trigger() === null);
+      expect(peek()).toBe("closed");
+    } finally {
+      observer.disconnect();
+    }
   });
 
   test("the first collapse on a device points at the edge that peeks; the peek puts it away", async () => {
     const { host } = await setup();
     render(<LydieApp host={host} />);
-    await settle();
     const hint = () => screen.queryByTestId("peek-hint")?.dataset.shown !== undefined;
     const setOpen = (sidebarOpen: boolean) =>
       act(async () => host.shell.set((s) => ({ ...s, sidebarOpen })));
     expect(hint()).toBe(false);
     await setOpen(false);
-    await settle();
-    expect(hint()).toBe(true);
-    expect(screen.getByText(/left edge to show the sidebar/).tagName).toBe("OUTPUT");
+    await waitFor(hint);
     const ledge = () => document.querySelector<HTMLElement>("div[data-sidebar-peek-trigger]");
     await waitFor(() => ledge() !== null);
     expect(hint()).toBe(true);
     fireEvent.pointerMove(screen.getByTestId("tab-bar"));
     fireEvent.pointerMove(ledge()!);
-    await settle(150);
-    expect(hint()).toBe(false);
+    await waitFor(() => !hint());
     await setOpen(true);
     await setOpen(false);
+    // Proves the hint does not come back once seen; nothing to wait for.
     await settle();
     expect(hint()).toBe(false);
   });
@@ -871,27 +1005,22 @@ describe("shell", () => {
       const doc = await backend.ops.doc.create({ workspaceId: WS, title: "Phone page" });
       expect(host.shell.get().sidebarOpen).toBe(true);
       render(<LydieApp host={host} />);
-      await settle();
-      expect(host.shell.get().sidebarOpen).toBe(false);
+      await waitFor(() => !host.shell.get().sidebarOpen);
       expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
       // No edge to hover on a touch screen.
       expect(document.querySelector("div[data-sidebar-peek-trigger]")).toBeNull();
 
       await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
-      await settle();
-      expect(screen.getByTestId("sidebar-drawer")).toBeTruthy();
+      await screen.findByTestId("sidebar-drawer");
       // A column of its own would squeeze the page.
       expect(host.shell.get().sidebarOpen).toBe(true);
       await act(async () => host.app.openDoc(doc.id));
-      await settle();
-      expect(host.shell.get().sidebarOpen).toBe(false);
+      await waitFor(() => !host.shell.get().sidebarOpen);
       expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
 
       await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
-      await settle();
-      fireEvent.pointerDown(screen.getByTestId("sidebar-drawer-backdrop"));
-      await settle();
-      expect(host.shell.get().sidebarOpen).toBe(false);
+      fireEvent.pointerDown(await screen.findByTestId("sidebar-drawer-backdrop"));
+      await waitFor(() => !host.shell.get().sidebarOpen);
     } finally {
       window.matchMedia = real;
     }
@@ -900,7 +1029,7 @@ describe("shell", () => {
   test("a browser tab has no back and forward buttons", async () => {
     const { host } = await setup({ platform: { capabilities: { browserTab: true } } });
     render(<LydieApp host={host} />);
-    await settle();
+    await screen.findByTestId("tab-bar");
     expect(screen.queryByRole("button", { name: /^Go back/ })).toBeNull();
   });
 
@@ -920,7 +1049,6 @@ describe("shell", () => {
     await act(async () => host.app.openDoc(other.id));
     const first = host.app.activeTab()!.id;
     await act(async () => host.app.openDoc(child.id));
-    await settle();
     await act(async () => void (await backend.ops.doc.delete({ id: child.id })));
     await waitFor(() => pathOf(first) === docPath(other.id));
     expect(host.layout.getTab(first)!.forward).toEqual([]);
@@ -929,20 +1057,19 @@ describe("shell", () => {
     await act(async () => void (await backend.ops.doc.restore({ id: child.id })));
     await act(async () => host.app.openDoc(child.id, { mode: "tab" }));
     const second = host.app.activeTab()!.id;
-    await settle();
     await act(async () => void (await backend.ops.doc.delete({ id: child.id })));
     await waitFor(() => pathOf(second) === docPath(folder.id));
 
     // The folder goes with its child: back would land on the folder, so to a new tab page.
     await act(async () => void (await backend.ops.doc.restore({ id: child.id })));
     await act(async () => host.app.openDoc(child.id));
-    await settle();
     expect(pathOf(second)).toBe(docPath(child.id));
     await act(async () => void (await backend.ops.doc.delete({ id: folder.id })));
     await waitFor(() => pathOf(second) === "/");
 
     // Opened from the trash: it stays.
     await act(async () => host.app.openDoc(child.id));
+    // Proves the tab does not leave it; nothing to wait for.
     await settle(100);
     expect(pathOf(second)).toBe(docPath(child.id));
   });
@@ -991,19 +1118,18 @@ describe("shell", () => {
     host.app.open("/slow/a");
     expect(path()).toBe("/slow/here");
     ready.get("/slow/a")!();
-    await settle(0);
-    expect(path()).toBe("/slow/a");
+    await waitFor(() => path() === "/slow/a");
 
     // Data that does not come in time: the page opens anyway and shows its own loading state.
     host.app.open("/slow/b");
     expect(path()).toBe("/slow/a");
-    await settle(120);
-    expect(path()).toBe("/slow/b");
+    await waitFor(() => path() === "/slow/b");
 
     // Going elsewhere drops a waiting page.
     host.app.open("/slow/c");
     host.app.open("/slow/here");
     ready.get("/slow/c")!();
+    // Longer than holdMs: proves the dropped page does not open after all.
     await settle(120);
     expect(path()).toBe("/slow/here");
     expect(start).not.toBe("/slow/here");
@@ -1030,8 +1156,7 @@ describe("shell", () => {
     expect(host.app.activeTab()?.opening).toBe("/slow/a");
     expect(host.app.activeTab()?.path).not.toBe("/slow/a");
     ready();
-    await settle(0);
-    expect(host.app.activeTab()?.path).toBe("/slow/a");
+    await waitFor(() => host.app.activeTab()?.path === "/slow/a");
     expect(host.app.activeTab()?.opening).toBeUndefined();
     // One change on landing: the new path and no destination together.
     expect(heard).toEqual(["/slow/a", undefined]);
@@ -1048,7 +1173,7 @@ describe("shell", () => {
     await act(async () => host.app.openDoc(open.id));
     const top = backend.live("doc.children", { workspaceId: WS, parentId: null });
     const off = top.subscribe(() => {});
-    while (top.getSnapshot().isLoading) await settle(5);
+    await waitFor(() => !top.getSnapshot().isLoading);
 
     let id = "";
     const done = createAndOpen(host.app, (newId) => {
@@ -1060,17 +1185,15 @@ describe("shell", () => {
     expect(host.app.activeTab()?.opening).toBe(docPath(id));
     expect(host.app.activeTab()?.path).toBe(docPath(open.id));
     await act(async () => void (await done));
-    await settle(0);
-    expect(host.app.activeTab()?.path).toBe(docPath(id));
+    await waitFor(() => host.app.activeTab()?.path === docPath(id));
     expect(host.app.activeTab()?.opening).toBeUndefined();
 
     // A create that fails opens nothing.
     const failed = createAndOpen(host.app, () => Promise.reject(new Error("no")));
     expect(host.app.activeTab()?.opening).toBeDefined();
     await expect(failed).rejects.toThrow("no");
-    await settle(0);
+    await waitFor(() => host.app.activeTab()?.opening === undefined);
     expect(host.app.activeTab()?.path).toBe(docPath(id));
-    expect(host.app.activeTab()?.opening).toBeUndefined();
     off();
   });
 

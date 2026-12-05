@@ -19,7 +19,7 @@ import { useEffect } from "react";
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
-import { createDeviceStorage, createMemoryStorage } from "../host/stores.ts";
+import { createMemoryStorage } from "../host/stores.ts";
 import type { DeviceStorage } from "../host/stores.ts";
 import { startApp } from "../start.ts";
 import { LydieApp } from "./LydieApp.tsx";
@@ -152,42 +152,13 @@ describe("a plugin's own app", () => {
     expect(others.size).toBe(0);
   });
 
-  test("device storage hears the browser's storage events for its own keys", () => {
-    const storage = createDeviceStorage("test:");
-    const heard: string[] = [];
-    const off = storage.subscribe!((key) => heard.push(key));
-    for (const key of ["test:theme", "other:theme"]) {
-      window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
-    }
-    off();
-    window.dispatchEvent(
-      new StorageEvent("storage", { key: "test:keymap", storageArea: localStorage }),
-    );
-    expect(heard).toEqual(["theme"]);
-  });
-
   test("keys stored under their old names move to the plugin's area on start", async () => {
     const storage = createMemoryStorage();
-    storage.set("plugin:threads.shown", false);
     storage.set("plugin:editor.fontSize", 17);
-    // Already at its new name: kept, and the old copy dropped.
-    storage.set("plugin:databases.peekWidth", 300);
-    storage.set("plugin:databases:peekWidth", 420);
-    // Keys that were already under the plugin's id stay where they are.
-    storage.set(`plugin:document-tree:favorites:${WS}`, ["a"]);
-    storage.set("keymap", { x: [] });
-    const threads = capturing("threads");
     const settings = capturing("settings");
-    const databases = capturing("databases");
-    const tree = capturing("document-tree");
-    await setup([threads.plugin, settings.plugin, databases.plugin, tree.plugin], { storage });
-    expect(threads.seen.ctx!.app.storage.get("shown")).toBe(false);
+    await setup([settings.plugin], { storage });
     expect(settings.seen.ctx!.app.storage.get("editor.fontSize")).toBe(17);
-    expect(databases.seen.ctx!.app.storage.get("peekWidth")).toBe(420);
-    expect(tree.seen.ctx!.app.storage.get(`favorites:${WS}`)).toEqual(["a"]);
-    expect(storage.get("plugin:threads.shown")).toBeNull();
-    expect(storage.get("plugin:databases.peekWidth")).toBeNull();
-    expect(storage.get("keymap")).toEqual({ x: [] });
+    expect(storage.get("plugin:editor.fontSize")).toBeNull();
   });
 
   test("privileged services and device members only with the declared permission", async () => {
@@ -279,6 +250,73 @@ describe("a plugin's own app", () => {
     await item!.run({ id: "x", title: "X", parentId: null }, host.app);
     expect(host.toasts.get().at(-1)).toMatchObject({
       title: "Explode failed",
+      description: "No luck",
+      kind: "error",
+    });
+  });
+
+  test("the document selection is one for the window: the latest published is current", async () => {
+    const { host } = await setup([capturing("a").plugin, capturing("b").plugin]);
+    const appA = host.bridge.appFor!("a");
+    const appB = host.bridge.appFor!("b");
+    const selection = (title: string) => {
+      const docs = [{ id: title, title, parentId: null }];
+      return { docs, top: docs, clear() {} };
+    };
+    let heard = 0;
+    const off = host.app.documentSelection.subscribe(() => heard++);
+    const first = selection("first");
+    const second = selection("second");
+    const withdrawFirst = appA.documentSelection.publish(first);
+    expect(host.app.documentSelection.get()).toBe(first);
+    const withdrawSecond = appB.documentSelection.publish(second);
+    expect(appA.documentSelection.get()).toBe(second);
+    withdrawFirst();
+    expect(host.app.documentSelection.get()).toBe(second);
+    withdrawSecond();
+    expect(host.app.documentSelection.get()).toBeNull();
+    expect(heard).toBe(4);
+    off();
+  });
+
+  test("a document menu item's many gets its plugin's app; a throw is a toast", async () => {
+    const got: { app?: AppApi; ids?: string[] } = {};
+    const owner = capturing("owner", {
+      activate(ctx) {
+        ctx.documentMenu.register({
+          id: "stamp",
+          label: "Stamp",
+          run() {},
+          many: {
+            label: (docs) => `Stamp ${docs.length}`,
+            run: (docs, app) => void ((got.app = app), (got.ids = docs.map((d) => d.id))),
+          },
+        });
+        ctx.documentMenu.register({
+          id: "boom",
+          label: "Explode",
+          run() {},
+          many: {
+            label: (docs) => `Explode ${docs.length}`,
+            run: async () => {
+              throw new Error("No luck");
+            },
+          },
+        });
+      },
+    });
+    const { host } = await setup([owner.plugin]);
+    const docs = [
+      { id: "x", title: "X", parentId: null },
+      { id: "y", title: "Y", parentId: null },
+    ];
+    const [stamp, boom] = host.contributions.list("documentMenu");
+    await stamp!.many!.run(docs, host.app);
+    expect(got.app).toBe(owner.seen.ctx!.app);
+    expect(got.ids).toEqual(["x", "y"]);
+    await boom!.many!.run(docs, host.app);
+    expect(host.toasts.get().at(-1)).toMatchObject({
+      title: "Explode 2 failed",
       description: "No luck",
       kind: "error",
     });

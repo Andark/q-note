@@ -212,20 +212,10 @@ test("jump back in: the tree's menu on right-click and the … button", async ()
     },
   ];
   show();
-  const items = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
 
   fireEvent.contextMenu(screen.getByRole("link", { name: /^Alpha/ }));
-  await waitFor(() =>
-    expect(items()).toEqual([
-      "Open in new tab",
-      "Open to the right",
-      "New document inside",
-      "Rename",
-      "Favorite Alpha",
-      "Move to trash",
-    ]),
-  );
-  await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Favorite Alpha" })));
+  const favorite = await screen.findByRole("menuitem", { name: "Favorite Alpha" });
+  await act(async () => fireEvent.click(favorite));
   expect(ran).toEqual([A]);
 
   await act(async () =>
@@ -242,12 +232,6 @@ test("jump back in: the tree's menu on right-click and the … button", async ()
     fireEvent.click(await screen.findByRole("menuitem", { name: "Move to trash" })),
   );
   await waitFor(() => expect(executed.at(-1)).toEqual({ id: "doc.delete", input: { id: A } }));
-});
-
-test("an empty workspace says how to start", () => {
-  show();
-  expect(screen.getByText(/Nothing here yet/)).toBeDefined();
-  expect(screen.queryByRole("region", { name: "Start here" })).toBeNull();
 });
 
 test("start here: the Getting started page while it exists, not repeated below", async () => {

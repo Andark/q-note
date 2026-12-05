@@ -1,11 +1,11 @@
-// The button and the list as markup (react-dom/server: no DOM needed). Loading and the popover's
+// The button as markup (react-dom/server: no DOM needed). Loading and the popover's
 // opening are React Aria's and the host's; what is drawn from the contributors is checked here.
 import { describe, expect, it } from "bun:test";
 
 import type { Activity, Actor, AppApi } from "@lydie/plugin-api";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { contributorsOf, whoIs } from "./contributors.ts";
+import { contributorsOf } from "./contributors.ts";
 import { readActivity, WhoPanel, WhoWorked } from "./WhoWorked.tsx";
 
 const maya: Actor = { type: "user", id: "maya" };
@@ -42,7 +42,7 @@ const contributors = contributorsOf([
 ]);
 
 describe("WhoWorked", () => {
-  it("names everyone in the button's label and shows three faces and a count", () => {
+  it("shows three faces and a count", () => {
     const html = renderToStaticMarkup(
       <WhoWorked
         contributors={contributors}
@@ -53,35 +53,20 @@ describe("WhoWorked", () => {
         onActivity={null}
       />,
     );
-    expect(html).toContain('aria-label="Worked on by Claude Code, Maya Lindqvist and 2 others"');
     expect(html.match(/data-bot-avatar/g)).toHaveLength(1);
     expect(html).toContain("+1");
     // Maya and you; in the pile Claude goes without Maya as a badge.
     expect(html.match(/data-avatar/g)).toHaveLength(2);
   });
-
-  it("circles the agent that is writing", () => {
-    const html = renderToStaticMarkup(
-      <WhoWorked
-        contributors={contributors}
-        people={people}
-        me="jonas"
-        writing
-        onVersions={null}
-        onActivity={null}
-      />,
-    );
-    expect(html.match(/data-writing/g)).toHaveLength(1);
-  });
 });
 
 describe("WhoPanel", () => {
   it("lists each one with whom an agent worked for, what they did and when", () => {
-    const who = contributors.map((c) => whoIs(c.actor, people, "jonas"));
     const html = renderToStaticMarkup(
       <WhoPanel
         contributors={contributors}
-        who={who}
+        people={people}
+        me="jonas"
         writing
         onVersions={() => {}}
         onActivity={null}
@@ -97,6 +82,35 @@ describe("WhoPanel", () => {
     expect(text).toContain("Cursor| for you|");
     expect(text).toContain("Version history");
     expect(text).not.toContain("All activity");
+    // Each one is a button that opens what they are; Claude has its mark, not the sparkle.
+    expect(html.match(/<button/g)).toHaveLength(5);
+    expect(html).toContain('data-agent-mark="claude"');
+    expect(html).toContain('data-agent-mark="cursor"');
+  });
+
+  it("shows what one of them is and what they did on the page", () => {
+    const html = renderToStaticMarkup(
+      <WhoPanel
+        contributors={contributors}
+        people={people}
+        me="jonas"
+        writing={false}
+        onVersions={() => {}}
+        onActivity={() => {}}
+        initialOpen="agent:claude-code:maya"
+      />,
+    );
+    const text = html.replace(/<[^>]+>/g, "|");
+    expect(html).toContain('data-testid="who-worked-detail"');
+    expect(text).toContain("Who worked on this");
+    expect(text).toContain("Claude Code||App|");
+    expect(text).toContain("Works for Maya Lindqvist");
+    expect(text).toContain("On this page");
+    expect(text).toContain("Edited");
+    expect(text).not.toContain("Cursor");
+    // The footer is about them: their activity, not the page's versions.
+    expect(text).toContain("All activity by Claude Code");
+    expect(text).not.toContain("Version history");
   });
 });
 

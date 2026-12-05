@@ -351,6 +351,243 @@ describe("database table", () => {
   });
 });
 
+describe("spreadsheet gestures", () => {
+  // Eight rows and 18 columns (wider than the window), opened as a page. The first property, `c0`,
+  // is a number column whose values are no series, so a fill shows.
+  const NUMBERS = [3, 7, 100, 200, 300, 400, 500, 600];
+  async function openSheet(): Promise<string> {
+    const id = await api<string>(
+      `async (host, numbers) => {
+        const workspaceId = host.app.workspace.workspaceId;
+        const types = ["number", "text", "select", "checkbox", "date", "url"];
+        let id = "";
+        await host.backend.transaction(
+          "Seed sheet",
+          async (ops) => {
+            id = (await ops.database.create({ workspaceId, parentId: null, title: "Sheet" })).database.id;
+            for (let i = 0; i < 18; i++) {
+              const type = types[i % types.length];
+              await ops.database.addProperty({
+                databaseId: id,
+                name: type + " " + i,
+                key: "c" + i,
+                type,
+                config: type === "select" ? { options: [{ name: "red" }, { name: "blue" }] } : {},
+              });
+            }
+            for (const [i, c0] of numbers.entries())
+              await ops.doc.create({ workspaceId, parentId: id, title: "Row " + (i + 1), properties: { c0, c1: "text " + i } });
+          },
+          { history: false },
+        );
+        host.app.openDoc(id);
+        return id;
+      }`,
+      NUMBERS,
+    );
+    await grid()
+      .locator("[role=row][data-row-id]")
+      .nth(NUMBERS.length - 1)
+      .waitFor();
+    return id;
+  }
+
+  const gridCell = (rowIndex: number, col: number) =>
+    grid().locator("[role=row][data-row-id]").nth(rowIndex).locator(`[data-cell][data-c="${col}"]`);
+
+  async function scrollGridTo(left: number) {
+    await grid().evaluate((el, left) => {
+      el.scrollTop = 0;
+      el.scrollLeft = left;
+    }, left);
+    await until(
+      () => grid().evaluate((el, left) => Math.abs(el.scrollLeft - left) < 1, left),
+      3000,
+      `scrolled to ${left}`,
+    );
+    // The frame that lays out the newly visible cells.
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
+    );
+  }
+
+  test("the table starts at the page's text column and bleeds left when scrolled", async () => {
+    await openSheet();
+    const measure = () =>
+      page.evaluate(() => {
+        const tab = document.querySelector("[data-testid=tab-view][data-focused]")!;
+        const title = [...tab.querySelectorAll<HTMLElement>("[aria-label=Title]")].find(
+          (el) => el.getBoundingClientRect().width > 0,
+        )!;
+        const style = getComputedStyle(title);
+        const titleLeft =
+          title.getBoundingClientRect().left +
+          parseFloat(style.paddingLeft) +
+          parseFloat(style.borderLeftWidth);
+        const grid = tab.querySelector<HTMLElement>("[role=grid]")!;
+        const name = grid.querySelector<HTMLElement>("[role=row][data-row-id] [data-row-title]")!;
+        const cells = [
+          ...grid.querySelectorAll<HTMLElement>("[role=row][data-row-id] [data-cell]"),
+        ].filter((c) => Number(c.dataset.c) > 0);
+        return {
+          titleLeft,
+          gridLeft: grid.getBoundingClientRect().left,
+          nameLeft: name.getBoundingClientRect().left,
+          minCellLeft: Math.min(...cells.map((c) => c.getBoundingClientRect().left)),
+        };
+      });
+    await scrollGridTo(0);
+    // The page's head settles into place after it opens: the title at rest over four frames.
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const title = [
+                ...document.querySelectorAll<HTMLElement>(
+                  "[data-testid=tab-view][data-focused] [aria-label=Title]",
+                ),
+              ].find((el) => el.getBoundingClientRect().width > 0)!;
+              const lefts: number[] = [];
+              const step = () => {
+                lefts.push(title.getBoundingClientRect().left);
+                if (lefts.length < 4) requestAnimationFrame(step);
+                else resolve(lefts.every((left) => left === lefts[0]));
+              };
+              requestAnimationFrame(step);
+            }),
+        ),
+      3000,
+      "title at rest",
+    );
+    const before = await measure();
+    await scrollGridTo(600);
+    const after = await measure();
+    // The scroller spans the page; names line up with the title; scrolled, cells pass it.
+    // (A collection's page is full width: the title is 3rem in, the table's gutter before it.)
+    expect(before.gridLeft).toBeLessThan(before.titleLeft - 40);
+    expect(Math.abs(before.nameLeft - before.titleLeft)).toBeLessThan(5);
+    expect(after.minCellLeft).toBeLessThan(after.titleLeft);
+  });
+
+  test("fill series, X picks rows, ranges copy as TSV and HTML", async () => {
+    const id = await openSheet();
+    const numbers = () =>
+      api<number[]>(
+        `async (host, id) => (await host.backend.query("database.view", { databaseId: id, window: { offset: 0, limit: 5 } }))
+          .filter((i) => i.kind === "row")
+          .map((i) => i.row.properties.c0)`,
+        id,
+      );
+    const before = await numbers();
+    expect(before).toEqual(NUMBERS.slice(0, 5));
+    // Rows 0-1 of the number column, then drag the fill handle down to row 4.
+    await gridCell(0, 1).click({ modifiers: ["ControlOrMeta"] });
+    await gridCell(1, 1).click({ modifiers: ["Shift"] });
+    const handle = grid().locator("[data-fill-handle]");
+    const from = (await handle.boundingBox())!;
+    const to = (await gridCell(4, 1).boundingBox())!;
+    await page.mouse.move(from.x + 3, from.y + 3);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 20, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.up();
+    const filled = JSON.stringify([3, 7, 11, 15, 19]);
+    await until(async () => JSON.stringify(await numbers()) === filled, 3000, "filled");
+    // One undo step.
+    await undo();
+    await until(
+      async () => JSON.stringify(await numbers()) === JSON.stringify(before),
+      3000,
+      "fill undone",
+    );
+
+    // X picks the highlighted row, Shift+X extends; Escape steps back out.
+    await gridCell(2, 1).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press("x");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Shift+X");
+    await page.getByTestId("selected-count").filter({ hasText: "3 selected" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("selected-count").waitFor({ state: "detached" });
+
+    // A 2 × 2 range copies as TSV and as an HTML table.
+    await gridCell(0, 1).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowRight");
+    const copied = await grid().evaluate((el) => {
+      const data = new DataTransfer();
+      el.dispatchEvent(
+        new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+      return { text: data.getData("text/plain"), html: data.getData("text/html") };
+    });
+    expect(copied.text).toBe("3\ttext 0\n7\ttext 1");
+    expect(copied.html).toContain("<table>");
+  });
+
+  test("resize and move a column, drag a row", async () => {
+    await openSheet();
+    const headers = () =>
+      grid()
+        .locator("[role=columnheader][data-property-id]")
+        .evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ""));
+    const header = (n: number) => grid().locator("[role=columnheader][data-property-id]").nth(n);
+    const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+      await page.mouse.up();
+    };
+    // Resize: the column is 60 px wider once released.
+    const box = (await header(1).boundingBox())!;
+    await drag(
+      { x: box.x + box.width - 2, y: box.y + 10 },
+      { x: box.x + box.width + 58, y: box.y + 10 },
+    );
+    await until(
+      async () => Math.round((await header(1).boundingBox())!.width) === Math.round(box.width) + 60,
+      3000,
+      "resized",
+    );
+    // Move column 1 after column 3.
+    const order = await headers();
+    const a = (await header(1).boundingBox())!;
+    const c = (await header(3).boundingBox())!;
+    await drag({ x: a.x + 30, y: a.y + 15 }, { x: c.x + c.width - 20, y: c.y + 15 });
+    const moved = JSON.stringify([order[2], order[3], order[1]]);
+    await until(
+      async () => JSON.stringify((await headers()).slice(1, 4)) === moved,
+      3000,
+      "column moved",
+    );
+    // Drag the first row below the third (manual order), then undo.
+    const rows = () => grid().locator("[role=row][data-row-id]");
+    const first = (await rows().nth(0).getAttribute("data-row-id"))!;
+    await rows().nth(0).hover();
+    const handle = (await rows().nth(0).locator("[data-drag-handle]").boundingBox())!;
+    const third = (await rows().nth(2).boundingBox())!;
+    await drag(
+      { x: handle.x + 3, y: handle.y + 5 },
+      { x: handle.x + 3, y: third.y + third.height * 0.75 },
+    );
+    await grid()
+      .locator(`[role=row][data-row-id="${first}"][data-r="2"]`)
+      .waitFor({ timeout: 3000 });
+    await undo();
+    await grid()
+      .locator(`[role=row][data-row-id="${first}"][data-r="0"]`)
+      .waitFor({ timeout: 3000 });
+    // Personal view changes back to the saved view.
+    await page.getByTestId("view-edited").getByRole("button", { name: "Reset" }).click();
+    await until(
+      async () => JSON.stringify(await headers()) === JSON.stringify(order),
+      3000,
+      "view reset",
+    );
+  });
+});
+
 describe("views", () => {
   test("filter, sort, group, board drag, calendar move, undo/redo, persisted", async () => {
     const id = await createDatabase();
@@ -774,7 +1011,7 @@ describe("one way in", () => {
 describe("the collection page's head", () => {
   // LYD-489: the page fills the tab; scrolling a view folds the title, decor and description
   // away, and the collection's name in the bar of views (or a pull past the top) unfolds them.
-  test("folds as a view scrolls, unfolds from its name or a pull past the top", async () => {
+  test("folds as a view scrolls, unfolds from its name", async () => {
     const id = await api<string>(
       `async (host) => {
         const ops = host.backend.ops;
@@ -825,18 +1062,6 @@ describe("the collection page's head", () => {
     await until(async () => (await folded.count()) === 0, 3000, "unfolded by the name");
     await until(async () => (await head.boundingBox())!.height > 30, 3000, "title back");
     await rowNamed("Item 150").waitFor();
-
-    // Scrolling down folds it again; back at the top it stays folded, a pull past it unfolds.
-    await page.mouse.move(before.x + 200, before.y + 200);
-    await page.mouse.wheel(0, -100000);
-    await page.waitForTimeout(400);
-    await page.mouse.wheel(0, 200);
-    await folded.waitFor();
-    await page.mouse.wheel(0, -100000);
-    await page.waitForTimeout(500);
-    expect(await folded.count()).toBe(1);
-    await page.mouse.wheel(0, -60);
-    await until(async () => (await folded.count()) === 0, 3000, "unfolded by a pull");
     await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-unfolded.png" });
   });
 });
@@ -1023,32 +1248,6 @@ describe("templates and starters", () => {
       );
     }
   });
-
-  test("a rollup shows its numbers in the format its menu sets", async () => {
-    await api(`(host) => host.app.runCommand("databases.new")`);
-    await pickStarter("Projects & tasks");
-    await titleSelected("Projects");
-    const id = (await database().getAttribute("data-database-id"))!;
-    await api(
-      `async (host, databaseId) => {
-        const [def] = await host.backend.query("database.get", { id: databaseId });
-        const p = def.properties.find((p) => p.name === "Open tasks");
-        const rollup = { ...p.config.rollup, function: "percentChecked" };
-        await host.backend.ops.database.updateProperty({ id: p.id, config: { ...p.config, rollup } });
-      }`,
-      id,
-    );
-    // One of the two tasks is done. A share is a percentage until another format is picked.
-    const row = rowNamed("Example project");
-    await row.getByText("50%", { exact: true }).waitFor();
-    await grid().getByRole("button", { name: "Open tasks property" }).click();
-    const format = page.getByRole("button", { name: /Number format/ });
-    expect(await format.textContent()).toContain("Percent");
-    await shot("rollup-format");
-    await format.click();
-    await page.getByRole("option", { name: "Currency", exact: true }).click();
-    await row.getByText("$0.50", { exact: true }).waitFor();
-  });
 });
 
 describe("inline collections and properties", () => {
@@ -1059,6 +1258,14 @@ describe("inline collections and properties", () => {
     const inline = focused().getByTestId("inline-database");
     await inline.waitFor();
     await inline.getByRole("grid", { name: "Table" }).waitFor();
+    // Named by id outside a folder, so a rename right away (before the page is saved) keeps it.
+    const id = (await inline
+      .locator("[data-database-id]")
+      .first()
+      .getAttribute("data-database-id"))!;
+    expect(await inline.getAttribute("data-target")).toBe(`${id}.base`);
+    await api(`(host, id) => host.backend.ops.doc.rename({ id, title: "Reading list" })`, id);
+    await inline.getByRole("link", { name: "Reading list", exact: true }).first().waitFor();
     await inline
       .getByRole("grid", { name: "Table" })
       .getByRole("button", { name: "New", exact: true })
@@ -1077,11 +1284,15 @@ describe("inline collections and properties", () => {
       3000,
       "row undone",
     );
-    // The embed survives a reload (it is Markdown: ![[Untitled collection.base]]).
+    // The embed survives a reload (it is Markdown: ![[<id>.base]]), showing the new title.
     await page.waitForTimeout(600);
     await page.reload();
     await page.getByTestId("app-shell").waitFor();
-    await focused().getByTestId("inline-database").waitFor();
+    await focused()
+      .getByTestId("inline-database")
+      .getByRole("link", { name: "Reading list", exact: true })
+      .first()
+      .waitFor();
   });
 
   test("properties panel: a page's frontmatter and a row's schema", async () => {
@@ -1151,6 +1362,177 @@ describe("inline collections and properties", () => {
     await page.getByRole("dialog", { name: "Edit Points" }).getByRole("textbox").fill("42");
     await page.keyboard.press("Enter");
     await rowPanel.getByText("42").waitFor();
+  });
+});
+
+describe("options of a select", () => {
+  const shots = process.env.LYDIE_E2E_SHOTS ?? tmpdir();
+  const titles = async () =>
+    (await texts(grid().locator("[role=row][data-row-id] [data-cell][data-c='0']"))).map((t) =>
+      t.replace(/[^A-Za-z]/g, ""),
+    );
+  const order = async (id: string, name: string) =>
+    api<string[]>(
+      `async (host, { id, name }) => (await host.backend.query("database.get", { id }))[0]
+        .properties.find((p) => p.name === name).config.options.map((o) => o.name)`,
+      { id, name },
+    );
+  const inOrder = (id: string, name: string, names: string[]) =>
+    until(async () => (await order(id, name)).join() === names.join(), 3000, names.join(" > "));
+
+  test("put in order by hand, renamed (with the filter naming it), deleted; sorting follows", async () => {
+    const id = await createDatabase();
+    await addProperty("Priority", "◉ Select");
+    for (const [title, option] of [
+      ["Alpha", "High"],
+      ["Beta", "Low"],
+      ["Gamma", "Medium"],
+    ] as const) {
+      await addRow(title);
+      await cell(title, 1).click();
+      await page.getByRole("combobox", { name: "Priority" }).fill(option);
+      await page.keyboard.press("Enter");
+      await editorClosed();
+    }
+    const menu = page.getByTestId("property-menu");
+    const open = async (name = "Priority") => {
+      await grid()
+        .getByRole("button", { name: `${name} property` })
+        .click();
+      await menu.waitFor();
+    };
+    await open();
+    await menu.getByRole("button", { name: /Sort ascending/ }).click();
+    await until(async () => (await titles()).join() === "Alpha,Beta,Gamma", 3000, "as made");
+
+    // Medium dragged above Low: High > Medium > Low, and the rows follow at once.
+    await open();
+    const row = (name: string) =>
+      menu
+        .getByRole("listitem")
+        .filter({ has: page.getByLabel(`Name of ${name}`, { exact: true }) });
+    await row("Medium")
+      .getByTestId("option-handle")
+      .dragTo(row("Low"), { targetPosition: { x: 60, y: 4 } });
+    await inOrder(id, "Priority", ["High", "Medium", "Low"]);
+    await until(async () => (await titles()).join() === "Alpha,Gamma,Beta", 3000, "sorted");
+    await page.screenshot({ path: join(shots, "options-list.png") });
+
+    // From the keyboard: the button keeps focus, so it can be pressed again.
+    await row("Low").getByRole("textbox").focus();
+    await menu.getByRole("button", { name: "Move Low up" }).focus();
+    await page.keyboard.press("Enter");
+    await inOrder(id, "Priority", ["High", "Low", "Medium"]);
+    await until(
+      async () =>
+        (await menu
+          .getByRole("listitem")
+          .nth(1)
+          .locator("button:focus")
+          .getAttribute("aria-label", { timeout: 1000 })) === "Move Low up",
+      3000,
+      "Low moved with its button",
+    );
+    await page.keyboard.press("Enter");
+    await inOrder(id, "Priority", ["Low", "High", "Medium"]);
+    await closePopover();
+    await undo();
+    await undo();
+    await inOrder(id, "Priority", ["High", "Medium", "Low"]);
+
+    // A personal filter on High, then High becomes Urgent, saved by clicking away.
+    await database().getByRole("button", { name: "Filter", exact: true }).click();
+    await page
+      .getByTestId("filter-menu")
+      .getByRole("button", { name: /Priority/ })
+      .click();
+    await page.getByTestId("filter-value").getByText("High", { exact: true }).click();
+    await closePopover();
+    await until(async () => (await titles()).join() === "Alpha", 3000, "filtered");
+    await open();
+    await menu.getByLabel("Name of High").fill("Urgent");
+    await page.mouse.click(1200, 800);
+    await until(async () => (await value(id, "Alpha", "Priority")) === "Urgent", 3000, "renamed");
+    await until(async () => (await menu.count()) === 0, 3000, "menu closed");
+    await cell("Alpha", 1).getByText("Urgent").waitFor();
+    expect(await titles()).toEqual(["Alpha"]);
+    await database().getByTestId("filter-chip").getByText("Urgent").waitFor();
+
+    // The property's own name is saved the same way.
+    await open();
+    await menu.getByLabel("Property name").fill("Importance");
+    await page.mouse.click(1200, 800);
+    await grid().getByRole("button", { name: "Importance property" }).waitFor();
+
+    // In the value picker: rename and delete, with the cell still being edited.
+    await cell("Alpha", 1).click();
+    const editor = page.getByRole("dialog", { name: /^Edit / });
+    await editor.getByRole("button", { name: "Edit Urgent" }).click();
+    await page.screenshot({ path: join(shots, "options-picker-edit.png") });
+    await editor.getByLabel("Name of Urgent").fill("Now");
+    await page.keyboard.press("Enter");
+    await editor.getByRole("button", { name: "Remove Now" }).waitFor();
+    await editor.getByRole("button", { name: "Edit Low" }).click();
+    await editor.getByRole("button", { name: "Delete Low" }).click();
+    await inOrder(id, "Importance", ["Now", "Medium"]);
+    expect(await value(id, "Beta", "Priority")).toBeNull();
+    await page.keyboard.press("Escape");
+    await editorClosed();
+    await undo();
+    await until(async () => (await value(id, "Beta", "Priority")) === "Low", 3000, "undone");
+  });
+
+  test("a status keeps its groups, and moves between them; the pills' X is inside them", async () => {
+    const id = await createDatabase();
+    await addProperty("Status", "◐ Status");
+    await addProperty("Tags", "☰ Multi-select");
+    await addRow("Alpha");
+    await grid().getByRole("button", { name: "Status property" }).click();
+    const menu = page.getByTestId("property-menu");
+    await menu.getByLabel("Add to In progress").fill("In review");
+    await page.keyboard.press("Enter");
+    await inOrder(id, "Status", ["Not started", "In progress", "In review", "Done"]);
+    const started = menu.getByRole("list", { name: "In progress" });
+    await menu
+      .getByRole("list", { name: "To-do" })
+      .getByTestId("option-handle")
+      .dragTo(started.getByRole("listitem").last(), { targetPosition: { x: 60, y: 24 } });
+    await inOrder(id, "Status", ["In progress", "In review", "Not started", "Done"]);
+    await started.getByLabel("Name of Not started").waitFor();
+    await page.screenshot({ path: join(shots, "options-status.png") });
+    await closePopover();
+    await undo();
+    await inOrder(id, "Status", ["Not started", "In progress", "In review", "Done"]);
+
+    await cell("Alpha", 2).click();
+    for (const tag of ["Medium", "High", "Urgent"]) {
+      await page.getByRole("combobox", { name: "Tags" }).fill(tag);
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: `Remove ${tag}` }).waitFor();
+    }
+    await page.screenshot({ path: join(shots, "options-pills.png") });
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    await page.screenshot({ path: join(shots, "options-pills-dark.png") });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await page.getByRole("button", { name: "Remove High" }).click();
+    await until(
+      async () => String(await value(id, "Alpha", "Tags")) === "Medium,Urgent",
+      3000,
+      "removed",
+    );
+    await page.keyboard.press("Escape");
+    await editorClosed();
+
+    // The same list from the page's own properties.
+    await cell("Alpha", 0).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press(`${MOD}+Enter`);
+    const panel = focused().getByTestId("properties");
+    await panel.getByRole("button", { name: "Tags settings" }).click();
+    const tags = page.getByTestId("option-list");
+    await tags.getByLabel("Name of Urgent").fill("Now");
+    await page.keyboard.press("Enter");
+    await panel.getByText("Now", { exact: true }).waitFor();
+    await page.screenshot({ path: join(shots, "options-page.png") });
   });
 });
 

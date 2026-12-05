@@ -6,7 +6,7 @@
 // LYDIE_WEB_URL. Prints the numbers; asserts with a margin. Also, in the same real window:
 // the global quick-capture shortcut in Settings (main's globalShortcut is checked; an OS-level
 // key press cannot be simulated).
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -16,7 +16,9 @@ import { join, resolve } from "node:path";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
 
+import { closeDialogs } from "./dialogs.ts";
 import { launchEnv } from "./env.ts";
+import { poll } from "./poll.ts";
 
 const electronBinary = createRequire(import.meta.url)("electron") as string;
 const mainScript = resolve(import.meta.dirname, "../out/main/index.js");
@@ -67,8 +69,7 @@ async function freePort() {
 // sometimes produce no frame for hundreds of ms while the page's scripts run on, which `paint`
 // would count against the app. No string eval: the renderer's CSP forbids it.
 type Change =
-  | { kind: "rename"; id: string; title: string }
-  | { kind: "move"; id: string; beforeId: string };
+  { kind: "rename"; id: string; title: string } | { kind: "move"; id: string; beforeId: string };
 
 type Timing = { dom: number; paint: number; roundTrip: number };
 
@@ -86,14 +87,19 @@ async function timeToPaint(change: Change): Promise<Timing> {
               change.id;
         let finished = false;
         let roundTrip = -1;
+        let done: Promise<unknown> = Promise.resolve();
         const start = performance.now();
+        // Resolves once the operation has returned too, so the next one starts on a quiet app.
         const finish = () => {
           if (finished) return;
           finished = true;
           observer.disconnect();
           const dom = performance.now() - start;
           requestAnimationFrame(() =>
-            setTimeout(() => resolvePaint({ dom, paint: performance.now() - start, roundTrip }), 0),
+            setTimeout(() => {
+              const paint = performance.now() - start;
+              void done.then(() => resolvePaint({ dom, paint, roundTrip }));
+            }, 0),
           );
         };
         const observer = new MutationObserver(() => {
@@ -108,7 +114,7 @@ async function timeToPaint(change: Change): Promise<Timing> {
                 parentId: null,
                 beforeId: change.beforeId,
               });
-        void op.then(() => (roundTrip = performance.now() - start));
+        done = op.then(() => (roundTrip = performance.now() - start), reject);
         if (check()) finish();
         setTimeout(
           () => !finished && reject(new Error(`Timed out: ${JSON.stringify(change)}`)),
@@ -176,6 +182,11 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
     await rm(base, { recursive: true, force: true });
   });
 
+  // One window for every test: start each without a dialog a failed one left open.
+  afterEach(async () => {
+    await closeDialogs(page, "optimistic");
+  });
+
   it("renames and moves paint in the frame after the call", async () => {
     const ids = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("[data-testid=tree-row]")]
@@ -186,7 +197,6 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
     const renames: Timing[] = [];
     for (let i = 0; i < 5; i++) {
       renames.push(await timeToPaint({ kind: "rename", id: ids[0]!, title: `Top renamed ${i}` }));
-      await page.waitForTimeout(150);
     }
     const moves: Timing[] = [];
     for (let i = 0; i < 3; i++) {
@@ -196,7 +206,6 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
       const moving = ids[(i + 1) % ids.length]!;
       if (moving === first) continue;
       moves.push(await timeToPaint({ kind: "move", id: moving, beforeId: first }));
-      await page.waitForTimeout(150);
     }
     const ms = (values: number[]) => values.map((v) => Math.round(v * 10) / 10);
     results.renameDomMs = ms(renames.map((t) => t.dom));
@@ -329,14 +338,11 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
         .click();
       const toggle = settings.getByRole("switch", { name: "Hide from screen sharing" });
       await toggle.click({ force: true });
-      const until = Date.now() + 5000;
-      while (!(await protectedWindows()).every(Boolean) && Date.now() < until) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      expect((await protectedWindows()).every(Boolean)).toBe(true);
+      expect((await poll(protectedWindows, (all) => all.every(Boolean))).every(Boolean)).toBe(true);
       await toggle.click({ force: true });
-      await page.waitForTimeout(200);
-      expect((await protectedWindows()).every((on) => !on)).toBe(true);
+      expect(
+        (await poll(protectedWindows, (all) => all.every((on) => !on))).every((on) => !on),
+      ).toBe(true);
     },
   );
 
