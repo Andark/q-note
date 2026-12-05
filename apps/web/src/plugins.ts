@@ -32,11 +32,13 @@ import { widgetsPlugin } from "@lydie/plugin-widgets";
 import { lazyPlugin } from "./lazy-plugin.ts";
 
 // Not out yet: loaded only for a Lydie admin (`AccountUser.admin`), and in the end-to-end builds.
+// Local builds can opt folder workspaces in with VITE_LYDIE_CHATS=1.
 // For everyone else they are not started and not listed in Settings → Plugins.
 const ADMIN_ONLY = new Set([chatsPlugin.id]);
 
 export function pluginsFor(services: HostServices): PluginDef[] {
   if (import.meta.env.VITE_LYDIE_E2E === "1") return plugins;
+  if (import.meta.env.VITE_LYDIE_CHATS === "1" && services.agents) return plugins;
   const state = services.account?.state.get();
   const admin = state !== undefined && state.status !== "signed-out" && state.user.admin === true;
   return admin ? plugins : plugins.filter((plugin) => !ADMIN_ONLY.has(plugin.id));

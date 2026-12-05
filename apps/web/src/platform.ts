@@ -44,7 +44,7 @@ export function createWebPlatform(): Platform {
       browserTab: true,
     },
     app: {
-      name: "Lydie",
+      name: "QtNote",
       // The same as the desktop app's (Settings → About, bug reports).
       version,
       os,

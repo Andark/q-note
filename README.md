@@ -1,4 +1,23 @@
-# Lydie
+# QtNote
+
+QtNote is a personal fork of [Lydie](https://github.com/lydiehq/lydie). The project and repository
+are named `qt-note`; the desktop product is named **QtNote**. Upstream copyright and licences
+are preserved.
+
+For local development with agent chats enabled in desktop folder workspaces:
+
+```bash
+cp apps/web/.env.example apps/web/.env.local
+bun install --frozen-lockfile
+bun --filter=@lydie/desktop run dist:mac
+```
+
+The Apple silicon app is built at `apps/desktop/dist/mac-arm64/QtNote.app`. It uses its own
+`qt-note` settings directory and URL scheme. Update checks are disabled by default; an update
+feed can be explicitly configured with `LYDIE_UPDATE_REPO` or `LYDIE_UPDATE_URL`. Internal
+`@lydie/*` package names and file formats are retained to ease upstream merges.
+
+The original project introduction follows.
 
 A writing app that works on a folder of Markdown files, or against a hosted workspace. Web and desktop
 (Electron) from one React app.

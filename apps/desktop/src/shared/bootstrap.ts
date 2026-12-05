@@ -40,4 +40,4 @@ export const WEB_HOST = "web";
 export const DIAGNOSTICS_HOST = "diagnostics";
 
 // Scheme for deep links into the app (lydie://…).
-export const DEEP_LINK_SCHEME = "lydie";
+export const DEEP_LINK_SCHEME = "qt-note";

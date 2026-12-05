@@ -56,14 +56,17 @@ const diagnosticsAllowed = !app.isPackaged;
 const background = !app.isPackaged && !!process.env.LYDIE_BACKGROUND;
 if (background && process.platform === "darwin") app.setActivationPolicy("accessory");
 
+app.setName("QtNote");
+
 // Tests and the dev script point userData elsewhere so they never touch a real profile.
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));
-else if (!app.isPackaged) app.setPath("userData", join(app.getPath("appData"), "Lydie Dev"));
+else
+  app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "qt-note" : "qt-note Dev"));
 
 // Windows: taskbar grouping, the jump list and notifications go by this id, which must be
 // electron-builder's appId (the installer's shortcut carries it). Development runs get their own.
 if (process.platform === "win32") {
-  app.setAppUserModelId(app.isPackaged ? "co.lydie.app" : "co.lydie.app.dev");
+  app.setAppUserModelId(app.isPackaged ? "com.andark.qt-note" : "com.andark.qt-note.dev");
 }
 // Linux: the desktop file (electron-builder's `executableName` "lydie"), which the taskbar's icon
 // and `setAsDefaultProtocolClient` (xdg-settings) use.

@@ -2,7 +2,7 @@
   "name": "@lydie/desktop",
   "version": "2.0.0-alpha.7",
   "private": true,
-  "description": "Lydie desktop app",
+  "description": "QtNote desktop app, based on Lydie",
   "license": "AGPL-3.0-only",
   "author": "Lydie",
   "type": "module",
@@ -57,5 +57,5 @@
     "vite": "catalog:",
     "zod": "catalog:"
   },
-  "productName": "Lydie"
+  "productName": "QtNote"
 }

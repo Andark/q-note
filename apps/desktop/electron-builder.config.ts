@@ -42,7 +42,7 @@ if (!parsedVersion) throw new Error(`package.json version is not semver: ${versi
 // would get latest-mac.yml for an alpha. Set it for both.
 const channel = channelOf(parsedVersion);
 const updateUrl = env.LYDIE_UPDATE_URL;
-const updateRepo = env.LYDIE_UPDATE_REPO || env.GITHUB_REPOSITORY || "lydiehq/lydie";
+const updateRepo = env.LYDIE_UPDATE_REPO || "none";
 const hasCertificate = !!(env.CSC_LINK || env.CSC_NAME);
 const hasNotaryKey = !!(env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER);
 if (hasCertificate && !hasNotaryKey) {
@@ -82,16 +82,17 @@ function publish(): Configuration["publish"] {
 }
 
 const config: Configuration = {
-  appId: "co.lydie.app",
-  productName: "Lydie",
+  appId: "com.andark.qt-note",
+  productName: "QtNote",
   copyright: "Copyright © Lydie",
   directories: { output: "dist", buildResources: "resources" },
   extraMetadata: {
+    name: "qt-note",
     // Linux: the desktop entry is lydie.desktop and windows carry the app id "lydie" (Wayland
     // app_id, X11 WM_CLASS), which Electron takes from desktopName, so the dock matches windows to
     // the entry. The .deb's Homepage comes from here too.
     desktopName: "lydie.desktop",
-    homepage: "https://lydie.co",
+    homepage: "https://github.com/Andark/qt-note",
     // Read by the updater on macOS (updateMethod in src/main/update-feed.ts): an unsigned macOS
     // build cannot install an update, so it offers the release page instead of downloading.
     // Windows builds and the AppImage install updates either way; a .deb never does.
@@ -154,7 +155,7 @@ const config: Configuration = {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
-  protocols: [{ name: "Lydie", schemes: ["lydie"] }],
+  protocols: [{ name: "QtNote", schemes: ["qt-note"] }],
   // Only the native binaries of the platform and architecture being packaged (afterPack.ts).
   afterPack: "./scripts/after-pack.ts",
   generateUpdatesFilesForAllChannels: false,
@@ -184,9 +185,9 @@ const config: Configuration = {
     entitlements: hasCertificate ? entitlements : undefined,
     entitlementsInherit: hasCertificate ? entitlements : undefined,
     notarize: hasCertificate,
-    artifactName: `Lydie-\${version}-\${arch}-mac${unsigned}.\${ext}`,
+    artifactName: `QtNote-\${version}-\${arch}-mac${unsigned}.\${ext}`,
   },
-  dmg: { artifactName: `Lydie-\${version}-\${arch}${unsigned}.\${ext}` },
+  dmg: { artifactName: `QtNote-\${version}-\${arch}${unsigned}.\${ext}` },
   win: {
     ...(existsSync(iconPng) ? { icon: iconPng } : {}),
     target: [{ target: "nsis", arch: ["x64", "arm64"] }],
@@ -200,7 +201,7 @@ const config: Configuration = {
     buildUniversalInstaller: false,
     // "Open in Lydie" on folders in Explorer.
     include: join(import.meta.dirname, "build", "installer.nsh"),
-    artifactName: `Lydie-Setup-\${version}-\${arch}${winUnsigned}.\${ext}`,
+    artifactName: `QtNote-Setup-\${version}-\${arch}${winUnsigned}.\${ext}`,
   },
   linux: {
     // The binary and the desktop entry are "lydie" (lydie.desktop, with the lydie:// handler from
@@ -216,7 +217,7 @@ const config: Configuration = {
       { target: "AppImage", arch: ["x64", "arm64"] },
       { target: "deb", arch: ["x64", "arm64"] },
     ],
-    artifactName: "Lydie-${version}-${arch}.${ext}",
+    artifactName: "QtNote-${version}-${arch}.${ext}",
   },
   // "New Window" in the dock's and launcher's menu: a new window in the running app. Set per
   // target, not under `linux`: electron-builder merges a target's options into `linux` by
