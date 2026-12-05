@@ -88,7 +88,7 @@ class SignInWithError extends Error {
 }
 
 // Plain JSON key/value file (the scope preference).
-export function createFileKv(file: string): KeyValueStorage {
+export function createFileKv(file: string): KeyValueStorage & { flush(): Promise<void> } {
   let values: Record<string, string> = {};
   try {
     // A preference saved before ids were UUIDs names the workspace as a ULID: the same id.
@@ -117,6 +117,14 @@ export function createFileKv(file: string): KeyValueStorage {
     async delete(key) {
       delete values[key];
       await persist();
+    },
+    // Resolves once no write is pending, including ones queued while waiting.
+    async flush() {
+      let last: Promise<void>;
+      do {
+        last = writing;
+        await last;
+      } while (last !== writing);
     },
   };
 }
@@ -531,6 +539,22 @@ export class HostedManager {
         twoFactorBackupCodes: {
           input: password,
           handle: (input) => toWire(() => session.twoFactor.backupCodes(input.password)),
+        },
+        requestPasswordReset: {
+          input: z.object({ email: z.string().min(1).max(320) }),
+          handle: (input) =>
+            toWire(async () => {
+              await session.requestPasswordReset(input.email);
+              return null;
+            }),
+        },
+        changePassword: {
+          input: z.object({
+            currentPassword: z.string().min(1).max(1024),
+            newPassword: z.string().min(1).max(1024),
+            signOutOthers: z.boolean().optional(),
+          }),
+          handle: (input) => toWire(() => session.changePassword(input)),
         },
         setImage: {
           // A picture URL or a drawn avatar as an SVG data: URL, a few kB.

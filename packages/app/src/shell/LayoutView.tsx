@@ -1242,7 +1242,7 @@ const TabButton = memo(function TabButton({
           className={clsx(
             "flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden [&_*]:text-clip",
             "[mask-image:linear-gradient(to_right,black_calc(100%_-_var(--tab-fade-end,0px)_-_16px),transparent_calc(100%_-_var(--tab-fade-end,0px)))]",
-            !pinned && (active ? "[--tab-fade-end:12px]" : "group-hover/tab:[--tab-fade-end:12px]"),
+            !pinned && (active ? "[--tab-fade-end:20px]" : "group-hover/tab:[--tab-fade-end:20px]"),
           )}
         >
           {Title && view ? (
@@ -1289,7 +1289,8 @@ const TabButton = memo(function TabButton({
                 ),
               })}
             >
-              <CloseRegular className={clsx("size-3.5", tabRowIconStroke)} />
+              {/* As in Dia: centred on the title's capitals and as tall as them. */}
+              <CloseRegular className={clsx("size-4", tabRowIconStroke)} />
             </button>
           </WithTooltip>
         )}

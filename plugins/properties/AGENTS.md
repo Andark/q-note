@@ -35,7 +35,7 @@ A `documents` header slot (`properties`), hidden on collection pages. Four situa
 
 - **A page in a collection** (its parent is a database): the collection's properties in order;
   values through `database.setValues`; "+ Add property" (`database.addProperty`, with the
-  catalogue below), rename, change type, delete from each property's menu. Computed values
+  catalogue below), rename, change type, edit options (the shared `OptionList`), delete from each property's menu. Computed values
   (relation titles, rollups, formulas) come from a view query filtered to the page's title.
   Frontmatter keys the collection does not list (`strayEntries`) show in a quiet group at the
   bottom, "Not in {Collection}", with inferred types, editable, renamable and removable by key
@@ -112,9 +112,9 @@ and formulas are not suggested (their settings point at other properties).
 
 ## Tests
 
-`bun test`: `infer.test.ts`, `collection.test.ts`, `PropertyEditor.test.tsx` (the shared editors
-in a DOM), `SharedRow.test.tsx` (LYD-247), `Layouts.test.tsx` (pinned/hidden by a page's kind, the editor) and `Collections.test.tsx` (fake backend: nothing for a
+`bun test`: `infer.test.ts`, `collection.test.ts`, `SharedRow.test.tsx` (LYD-247), `Layouts.test.tsx` (pinned/hidden by a page's kind, the editor) and `Collections.test.tsx` (fake backend: nothing for a
 loose page without frontmatter, frontmatter editable, a key added to a loose page (never its parent
 made a collection), move into a collection, a key added to a connected folder's page (no move),
-"Not in …" and "Add to collection", catalogue suggestions). End to end: the "properties panel" test in
-`apps/web/e2e/databases.e2e.ts`.
+"Not in …" and "Add to collection", catalogue suggestions). The shared editors themselves
+are tested in `@lydie/plugin-api` (`src/databases/PropertyEditor.test.tsx`). End to end: the
+"properties panel" test in `apps/web/e2e/databases.e2e.ts`.

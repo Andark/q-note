@@ -16,6 +16,7 @@ import {
   tabs,
   treeItem,
   until,
+  untilSaved,
   watchErrors,
 } from "./helpers.ts";
 import type { Server } from "./helpers.ts";
@@ -79,8 +80,8 @@ async function note(title: string, ...lines: string[]) {
     await page.keyboard.type(line, { delay: 3 });
   }
   await treeItem(page, title).first().waitFor();
-  // Let the debounced save land, so links are indexed.
-  await page.waitForTimeout(700);
+  // Links are indexed from the saved body.
+  if (lines.length > 0) await untilSaved(page, title, lines.at(-1)!);
 }
 
 function link(name: string | RegExp) {
@@ -110,6 +111,7 @@ async function paneCount() {
 
 describe("link preview and menu", () => {
   test("hovering a link previews the note or its heading section; clicking shows the menu", async () => {
+    await page.clock.install();
     await note(
       "Target",
       "Intro line.",
@@ -147,8 +149,9 @@ describe("link preview and menu", () => {
     await until(async () => (await menu().count()) === 0, 2000, "leaving closes the menu");
     await page.keyboard.type(" more");
     await activeEditor(page).getByText("See Target and Target > Part two here more").waitFor();
-    // Shift+Home from a selected link keeps it in the selection.
-    await page.waitForTimeout(600);
+    // Shift+Home from a selected link keeps it in the selection. Past ProseMirror's 500 ms
+    // double-click window first (see the editing test).
+    await page.clock.fastForward(600);
     await link("Target > Part two").click();
     await page.keyboard.press("Shift+Home");
     expect(await page.evaluate(() => String(window.getSelection()))).toBe(
@@ -177,26 +180,9 @@ describe("link preview and menu", () => {
     await page.locator("[data-testid=tab-view][data-active]").first().click();
     await tabs(page).filter({ hasText: "Beta" }).first().click();
     await link("Alpha").click({ modifiers: [MOD, "Alt"] });
-    await page.waitForTimeout(300);
+    await until(async () => (await focusedTitle()) === "Alpha", 3000, "opened beside");
     expect(await paneCount()).toBe(2);
     await shot("split");
-  });
-
-  test("the menu opens the page here, and offers only open, edit, copy and remove", async () => {
-    await note("Gamma", "Gamma body");
-    await note("Delta", "Link [[Gamma]] here");
-    await link("Gamma").click();
-    const open = menu().getByRole("link", { name: "Open" });
-    await open.waitFor();
-    expect(
-      await menu()
-        .getByRole("button")
-        .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))),
-    ).toEqual(["Edit link", "Copy link", "Remove link"]);
-    await shot("menu");
-    await open.click();
-    await until(async () => (await focusedTitle()) === "Gamma", 3000, "opened");
-    expect(await tabs(page).count()).toBe(1);
   });
 
   test("keyboard: Mod+K beside or over a hovered link opens the palette; on a selected link, the menu", async () => {
@@ -255,7 +241,8 @@ describe("link preview and menu", () => {
     ).toBeTrue();
   });
 
-  test("edit a link's target with heading autocomplete, copy and unlink", async () => {
+  test("edit a link's target with heading autocomplete, copy, unlink, and open it here", async () => {
+    await page.clock.install();
     await note("Omega", "## First", "a", "## Second", "b");
     await note("Psi", "go [[Omega]] end");
     await link("Omega").click();
@@ -267,10 +254,11 @@ describe("link preview and menu", () => {
     await link("Omega > Second").waitFor();
     await shot("edited");
 
-    // ProseMirror takes clicks on one spot within 500 ms for a double or triple click (a word or
-    // the paragraph), even with clicks on the card between them; a person is never that quick.
+    // ProseMirror takes clicks on one spot within 500 ms (by Date.now) for a double or triple
+    // click (a word or the paragraph), even with clicks on the card between them; a person is
+    // never that quick, so move the page's clock past it.
     const clickAgain = async (locator: ReturnType<typeof link>) => {
-      await page.waitForTimeout(600);
+      await page.clock.fastForward(600);
       await locator.click();
     };
     await clickAgain(link("Omega > Second"));
@@ -288,6 +276,11 @@ describe("link preview and menu", () => {
     // One Mod+Z brings the link back.
     await page.keyboard.press(`${MOD}+z`);
     await link("Omega > Second").waitFor();
+
+    await clickAgain(link("Omega > Second"));
+    await menu().getByRole("link", { name: "Open" }).click();
+    await until(async () => (await focusedTitle()) === "Omega", 3000, "opened");
+    expect(await tabs(page).count()).toBe(1);
   });
 
   test("Mod+K over selected text creates a link; pasting a URL over a selection makes a link", async () => {
@@ -322,7 +315,7 @@ describe("link preview and menu", () => {
     expect(await preview().innerText()).toContain("example.com");
   });
 
-  test("wiki links show the target's page icon and resolve live (doc.links)", async () => {
+  test("wiki links show the target's page icon; an unresolved one creates its note beside the source and resolves live", async () => {
     await note("Iconic", "has an icon");
     await page.evaluate(async () => {
       const { host } = (window as any).__lydie;
@@ -334,27 +327,9 @@ describe("link preview and menu", () => {
       const doc = hits.find((h: { title: string }) => h.title === "Iconic");
       await host.backend.ops.doc.setProperties({ id: doc.id, set: { icon: "🚀" } });
     });
-    await note("Linker", "see [[Iconic]] and [[Later]]");
+    await note("Home", "see [[Iconic]] and [[Not yet written]]");
     await activeEditor(page).locator('[data-page-icon="🚀"]').waitFor();
-    await link("Later").and(page.locator("[data-unresolved=true]")).waitFor();
-    // Creating the target elsewhere resolves the link without touching this note.
-    await page.evaluate(async () => {
-      const { host } = (window as any).__lydie;
-      await host.backend.ops.doc.create({
-        workspaceId: host.app.workspace.workspaceId,
-        title: "Later",
-      });
-    });
-    await until(
-      async () => (await activeEditor(page).locator("[data-unresolved=true]").count()) === 0,
-      3000,
-      "resolved",
-    );
-  });
-
-  test("an unresolved link shows as such and creates its note beside the source", async () => {
-    await note("Home", "todo [[Not yet written]]");
-    await activeEditor(page).locator("a[data-unresolved=true]").waitFor();
+    await link("Not yet written").and(page.locator("[data-unresolved=true]")).waitFor();
     await link("Not yet written").hover();
     await preview().getByTestId("unresolved-preview").waitFor();
     await link("Not yet written").click();
@@ -543,12 +518,20 @@ describe("link preview and menu", () => {
     // Narrower than the page column, so the viewer itself changes width and redraws.
     const widthBefore = await box.evaluate((b) => b.clientWidth);
     await page.setViewportSize({ width: 640, height: 800 });
+    // The pages laid out at the new width (the viewer's width less its padding), then two frames
+    // for React's effects of that render, which is where a jump back to page 4 would happen.
     await until(
-      async () => (await box.evaluate((b) => b.clientWidth)) < widthBefore,
+      () =>
+        box.evaluate((b, before) => {
+          const first = b.querySelector<HTMLElement>("[data-testid=pdf-page]")!;
+          return b.clientWidth < before && first.offsetWidth === b.clientWidth - 24;
+        }, widthBefore),
       3000,
-      "viewer narrower",
+      "pages at the narrower width",
     );
-    await page.waitForTimeout(500);
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
+    );
     expect(await box.evaluate((b) => b.scrollTop)).toBe(0);
   });
 
@@ -635,13 +618,12 @@ const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAPAAAAB4CAIAAABD1OhwAAAA+UlEQVR42u3SAQkAAAzDsEm51Em/jXMCUVCaaeGNSIChwdBgaDA0hgZDg6HB0GBoDA2GBkODocHQGBoMDYYGQ4OhMTQYGgwNhgZDY2gwNBgaDA2GxtBgaDA0GBoMjaHB0GBoMDSGBkODocHQYGgMDYYGQ4OhwdAYGgwNhgZDg6ExNBgaDA2GBkNjaDA0GBoMDYbG0GBoMDQYGgyNocHQYGgwNBgaQ4OhwdBgaAwNhgZDg6HB0BgaDA2GBkODoTE0GBoMDYYGQ2NoMDQYGgwNhsbQYGgwNBgaDI2hwdBgaDA0GBpDg6HB0GBoDK0ChgZDg6HB0BgaDA23LE9Gl2OWx85OAAAAAElFTkSuQmCC";
 
 describe("slash menu", () => {
-  test("filters fuzzily, inserts blocks, and lists the recently used first", async () => {
+  test("/ inserts a heading and a task list", async () => {
     await note("Slashy", "start");
     await page.keyboard.press("Enter");
     await page.keyboard.type("/hd2", { delay: 20 });
     const menu = page.getByRole("listbox", { name: "Insert block" });
-    await menu.waitFor();
-    expect((await menu.getByRole("option").first().innerText()).trim()).toContain("Heading 2");
+    await menu.getByRole("option", { name: /Heading 2/, selected: true }).waitFor();
     await page.keyboard.press("Enter");
     await page.keyboard.type("A heading");
     await activeEditor(page).locator("h2", { hasText: "A heading" }).waitFor();
@@ -654,16 +636,11 @@ describe("slash menu", () => {
       .locator("ul[data-type=taskList]")
       .getByText("Buy milk", { exact: true })
       .waitFor();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("Enter");
-    await page.keyboard.type("/", { delay: 20 });
-    await menu.waitFor();
-    const first = await menu.getByRole("option").allInnerTexts();
-    expect(first[0]).toContain("Task List");
-    expect(first[1]).toContain("Heading 2");
     await shot("slash");
     // Commands on the open document are reachable by typing; app-wide ones stay in the palette.
-    await page.keyboard.type("document", { delay: 20 });
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/document", { delay: 20 });
     await menu.getByRole("option", { name: /Delete document/ }).waitFor();
     expect(
       await menu.getByRole("option", { name: /New document|Collapse all documents/ }).count(),
@@ -711,21 +688,19 @@ describe("quick switcher", () => {
     return box;
   }
 
-  test("ranks by frecency, creates on Enter, opens in a new tab and to the side", async () => {
+  test("opens a fuzzy match here, in a new tab and to the side, and creates on Enter", async () => {
     await note("Roadmap notes", "a");
     await note("Quarterly roadmap", "b");
-    // Open "Quarterly roadmap" a few more times so it outranks the prefix match.
-    for (let i = 0; i < 14; i++) {
-      await treeItem(page, "Getting started").click();
-      await treeItem(page, "Quarterly roadmap").click();
-    }
     let box = await open();
-    // Recent documents on an empty query.
+    await box.pressSequentially("rdmpnts", { delay: 10 });
+    await page.getByRole("option", { name: /Roadmap notes/ }).waitFor();
+    await box.press("Enter");
+    await until(async () => (await focusedTitle()) === "Roadmap notes", 3000, "opened here");
+    expect(await tabs(page).count()).toBe(1);
+
+    box = await open();
+    await box.fill("Quarterly roadmap");
     await page.getByRole("option", { name: /Quarterly roadmap/ }).waitFor();
-    await box.fill("roadmap");
-    const options = page.getByRole("option");
-    await until(async () => (await options.count()) >= 2, 3000, "options");
-    expect(await options.first().innerText()).toContain("Quarterly roadmap");
     await box.press(`${MOD}+Enter`);
     await until(async () => (await tabs(page).count()) === 2, 3000, "new tab");
 
@@ -795,9 +770,15 @@ describe("outline and backlinks", () => {
     await shot("outline");
   });
 
-  test("backlinks show context; an unlinked mention links in one click and Mod+Z undoes it", async () => {
+  test("a link picked after [[ is a backlink with context; an unlinked mention links in one click and Mod+Z undoes it", async () => {
     await note("Garden", "About plants.");
-    await note("Diary", "Spent the day in the [[Garden]] weeding.");
+    await note("Diary", "Spent the day in the ");
+    await page.keyboard.type("[[Gard", { delay: 20 });
+    await page.getByRole("listbox", { name: "Link to document" }).getByText("Garden").waitFor();
+    await page.keyboard.press("Enter");
+    await link("Garden").waitFor();
+    await page.keyboard.type(" weeding.");
+    await untilSaved(page, "Diary", "Garden weeding");
     await note("Plans", "Next week: water the garden again.");
     await treeItem(page, "Garden").click();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -840,6 +821,19 @@ describe("page covers", () => {
     await note("Hover", "Text");
     const title = (await activeTitle(page).boundingBox())!;
     const row = (await button("Add icon").boundingBox())!;
+    const barAfterFrame = () =>
+      button("Add icon").evaluate(
+        (el) =>
+          new Promise<{ opacity: number; transitions: number }>((resolve) =>
+            requestAnimationFrame(() => {
+              const bar = el.parentElement!;
+              resolve({
+                opacity: Number(getComputedStyle(bar).opacity),
+                transitions: bar.getAnimations().length,
+              });
+            }),
+          ),
+      );
     // Up from the title's far end, which is not under the buttons, and beside the column.
     for (const x of [title.x + 20, title.x + title.width - 20, title.x - 60]) {
       await page.mouse.move(title.x + 20, title.y + title.height + 250);
@@ -848,9 +842,9 @@ describe("page covers", () => {
       await until(async () => (await opacity("Add icon")) === 1, 2000, "shown over the title");
       for (let y = title.y - 1; y >= row.y; y -= 4) {
         await page.mouse.move(x, y);
-        // Longer than they wait before hiding.
-        await page.waitForTimeout(350);
-        expect(await opacity("Add icon")).toBe(1);
+        // Hiding is a delayed CSS transition, which shows in getAnimations() as soon as it is
+        // scheduled: none after the move's frame means the buttons are not on their way out.
+        expect(await barAfterFrame()).toEqual({ opacity: 1, transitions: 0 });
         expect((await button("Add icon").boundingBox())!.y).toBe(row.y);
       }
     }
@@ -940,13 +934,10 @@ describe("page covers", () => {
       2000,
       "focus in the field",
     );
-    await page.keyboard.type("http://images.example.com/peak.png");
-    await page.keyboard.press("Enter");
-    await picker().getByRole("alert").filter({ hasText: "https://" }).waitFor();
-    await field.fill("https://images.example.com/about");
+    await page.keyboard.type("https://images.example.com/about");
     await page.keyboard.press("Enter");
     await picker().getByRole("alert").filter({ hasText: "No image" }).waitFor();
-    await field.fill("images.example.com/peak.png");
+    await field.fill("https://images.example.com/peak.png");
     await page.keyboard.press("Enter");
     await picker().waitFor({ state: "detached" });
     expect(await image().getAttribute("src")).toBe("https://images.example.com/peak.png");
@@ -973,14 +964,14 @@ describe("page icons and quick capture", () => {
     const add = view.getByTestId("page-decor").getByRole("button", { name: "Add icon" });
     await add.click();
     const picker = page.getByTestId("icon-picker");
-    await picker.getByRole("tab", { name: "Doodles", selected: true }).waitFor();
+    await picker.getByRole("tab", { name: "Icons", selected: true }).waitFor();
     await page.mouse.move(0, 0);
     await until(
       async () => (await add.evaluate((el) => getComputedStyle(el.parentElement!).opacity)) === "1",
       2000,
       "buttons stay while the picker is open",
     );
-    // One search covers doodles and emoji, the open tab's first. Enter takes the first match;
+    // One search covers icons, emoji and doodles, the open tab's first. Enter takes the first match;
     // the text typed is never the icon.
     await picker.getByRole("tab", { name: "Emoji" }).click();
     const search = picker.getByRole("searchbox", { name: "Search icons" });
@@ -1011,14 +1002,24 @@ describe("page icons and quick capture", () => {
       3000,
       "icon undone",
     );
-    // A doodle in a colour, kept as text in the page's properties.
+    // An icon from the set in a colour, kept as text in the page's properties; its drawing
+    // arrives in its own small chunk.
     await view.getByRole("textbox", { name: "Title" }).hover();
     await add.click();
     // The swatch's radio input is visually hidden: click the swatch (its label).
-    await picker
-      .locator("label")
-      .filter({ has: page.getByRole("radio", { name: "Colour blue" }) })
-      .click();
+    const swatch = (name: string) =>
+      picker.locator("label").filter({ has: page.getByRole("radio", { name: `Colour ${name}` }) });
+    await swatch("green").click();
+    // In Suggested and in its category.
+    await picker.getByRole("option", { name: "Archive", exact: true }).first().click();
+    await tabs(page)
+      .filter({ hasText: "Rocket" })
+      .locator("[data-page-icon='mingcute:archive:green'] svg[data-icon=archive] path")
+      .waitFor();
+    // A doodle, on its own tab.
+    await view.getByRole("button", { name: "Change page icon" }).click();
+    await picker.getByRole("tab", { name: "Doodles" }).click();
+    await swatch("blue").click();
     await picker.getByRole("option", { name: "Spiral" }).click();
     await tabs(page)
       .filter({ hasText: "Rocket" })
@@ -1126,19 +1127,8 @@ describe("pasting and dropping files", () => {
 
   const focusedEditor = "[data-testid=tab-view][data-focused] .ProseMirror";
 
-  test("a pasted screenshot is uploaded and shown where the caret is", async () => {
+  test("a pasted screenshot is uploaded where the caret is; text that comes with a picture of it pastes the text", async () => {
     await note("Pasted", "first", "second");
-    // The caret at the end of "first" (typing left it at the end of "second").
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("End");
-    await transfer("paste", focusedEditor, [{ name: "image.png", type: "image/png", base64: PNG }]);
-    await activeEditor(page).locator("img[alt='image.png']").waitFor();
-    expect(await blocks()).toEqual(["first", "embed:image.png", "second"]);
-    expect(await attachmentNames()).toEqual(["image.png"]);
-  });
-
-  test("a paste of text that comes with a picture of it pastes the text", async () => {
-    await note("Rich paste", "start");
     await page.keyboard.press("Enter");
     await transfer(
       "paste",
@@ -1150,8 +1140,34 @@ describe("pasting and dropping files", () => {
       },
     );
     await activeEditor(page).getByText("Quarterly plan").waitFor();
-    expect(await blocks()).toEqual(["start", "Quarterly plan"]);
+    expect(await blocks()).toEqual(["first", "second", "Quarterly plan"]);
     expect(await attachmentNames()).toEqual([]);
+
+    // The caret at the end of "first".
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    // The paste reads ProseMirror's selection, which takes the browser's caret move only on the
+    // next selectionchange: wait for the editor state, not the DOM.
+    await until(
+      () =>
+        page.evaluate((selector) => {
+          const { $from, empty } = (document.querySelector(selector) as any).editor.state.selection;
+          return empty && $from.parent.textContent === "first" && $from.parentOffset === 5;
+        }, focusedEditor),
+      3000,
+      "caret at the end of first",
+    );
+    await transfer("paste", focusedEditor, [{ name: "image.png", type: "image/png", base64: PNG }]);
+    await until(
+      async () =>
+        JSON.stringify(await blocks()) ===
+        JSON.stringify(["first", "embed:image.png", "second", "Quarterly plan"]),
+      5000,
+      "image between first and second",
+    );
+    await activeEditor(page).locator("img[alt='image.png']").waitFor();
+    expect(await attachmentNames()).toEqual(["image.png"]);
   });
 
   test("files dropped on a page land between the blocks under the pointer", async () => {

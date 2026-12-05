@@ -155,6 +155,13 @@ useTitleBarInset(platform), titleBarInset
   `host/command-icons.tsx`). Every mutation with `ui.commandPalette` is a command; the host does
   not import the runtime's handlers to check (a desktop window never runs them), so
   `host/palette-operations.test.ts` checks that each has one. Empty: grouped (`GROUP_ORDER`), registration order within a group.
+  Its context is a pill whose actions lead the list (`usePaletteContext`): the documents selected
+  in a list (`app.documentSelection`, "N documents"; `selectionActions`: open them, `documentMenu`
+  items with `many`, delete), else the open document (its document-scoped commands and
+  `documentMenu` items; Delete or Restore). While a selection is the context the open document's
+  actions are left out. Removing the pill (its button, or Backspace in the empty search) moves to
+  the next context, the open document, then to none. `app.documentSelection` is one store for the
+  window (`selections` in `host.ts`), shared by every plugin's app; the latest published is current.
   Typing: up to 4 commands whose title contains the query lead without a heading (group as a
   breadcrumb), then full-text document hits (`doc.search`, 8), then the other matches by group. A
   document opens like the quick switcher (Mod+Enter: new tab). A command with `choices` ("Set
@@ -338,7 +345,9 @@ useTitleBarInset(platform), titleBarInset
   document dragged in from the sidebar still opens a ghost pill in the row (`TabDropGap`).
 - **Tab titles** run to the tab's padding and fade out at the end (a mask on the title, also over
   a plugin's `tabTitle`; no ellipsis). The close button takes no room: where it shows (active,
-  hovered) the fade ends under its left edge (`--tab-fade-end`), so it lies over the title.
+  hovered) the fade ends a few px before its left edge (`--tab-fade-end`), so it lies over the
+  title with a gap. As in Dia, its × is as tall as the title's capitals and centred on them,
+  as the icon is.
 - **Opening a tab**: a tab that joins a row grows in from no width and fades in (CSS
   `@starting-style`), pushing what follows along. The growth is 160ms on `ease`, which starts
   gently, so the new tab button glides over rather than jumps (an ease-out did); the fade waits

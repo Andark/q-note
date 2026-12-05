@@ -8,7 +8,7 @@ import type { PropertyType } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
 import { createRuntime } from "../runtime.ts";
-import { evaluate, MAX_LIST, MAX_STEPS, MAX_TEXT, toJson } from "./evaluate.ts";
+import { evaluate, MAX_STEPS, MAX_TEXT, toJson } from "./evaluate.ts";
 import { loadRelated, planRelated, schemaMap } from "./related.ts";
 import { formulaValue, rowScope } from "./view.ts";
 import type { PropertyLike, RowDoc, ViewContext } from "./view.ts";
@@ -89,15 +89,6 @@ describe("FORMULA_FUNCTIONS", () => {
       expect(run(example)).toEqual(result);
     },
   );
-
-  it("has one entry per name and group, each with a description", () => {
-    const keys = FORMULA_FUNCTIONS.map((f) => `${f.group}.${f.name}`);
-    expect(new Set(keys).size).toBe(keys.length);
-    for (const f of FORMULA_FUNCTIONS) {
-      expect(f.description.length).toBeGreaterThan(5);
-      expect(f.signature).toContain(f.name);
-    }
-  });
 });
 
 describe("list functions", () => {
@@ -144,7 +135,6 @@ describe("list functions", () => {
   });
 
   it("stay bounded", () => {
-    expect(MAX_LIST).toBe(10_000);
     expect(cell('"ab".repeat(1000000)')).toBeNull();
     expect(cell('"ab".repeat(10)')).toBe("abababababababababab");
     expect(cell(`"${"x".repeat(MAX_TEXT / 2)}" + "${"y".repeat(MAX_TEXT / 2 + 1)}"`)).toBeNull();

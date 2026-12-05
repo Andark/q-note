@@ -17,8 +17,7 @@ import type { SyncStatus } from "./sync.ts";
 import type { RejectedChange } from "./upload.ts";
 
 export type AccountWireState =
-  | { status: "signed-out" }
-  | { status: "signed-in" | "expired"; user: SessionUser };
+  { status: "signed-out" } | { status: "signed-in" | "expired"; user: SessionUser };
 
 // A hosted API failure, kept intact across the process boundary.
 export type WireError = {
@@ -70,6 +69,11 @@ export type AccountServiceContract = {
     twoFactorConfirm: { input: { code: string }; output: Wire<SessionUser> };
     twoFactorDisable: { input: { password: string }; output: Wire<SessionUser> };
     twoFactorBackupCodes: { input: { password: string }; output: Wire<string[]> };
+    requestPasswordReset: { input: { email: string }; output: Wire<null> };
+    changePassword: {
+      input: { currentPassword: string; newPassword: string; signOutOthers?: boolean };
+      output: Wire<SessionUser>;
+    };
     setImage: { input: { image: string | null }; output: Wire<SessionUser> };
     // Opens the system browser to sign in with a provider; answers once the app's deep link brings
     // the session back, or the attempt is cancelled, superseded or times out.

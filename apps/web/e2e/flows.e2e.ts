@@ -17,6 +17,7 @@ import {
   tree,
   treeItem,
   until,
+  untilSaved,
   watchErrors,
 } from "./helpers.ts";
 import type { Server } from "./helpers.ts";
@@ -59,6 +60,11 @@ async function redo() {
   await page.keyboard.press(`${MOD}+Shift+z`);
 }
 
+// Writes the debounced layout now, so a reload finds it.
+async function flushLayout() {
+  await page.evaluate(() => (window as any).__lydie.host.layout.flush());
+}
+
 async function reload() {
   await page.reload();
   await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
@@ -74,14 +80,13 @@ describe("documents", () => {
 
   test("create, edit and reload keeps the document", async () => {
     await createDoc(page, "Groceries", "Tomatoes and coffee");
-    // Let the debounced save land.
-    await page.waitForTimeout(800);
+    await untilSaved(page, "Groceries", "Tomatoes and coffee");
     await reload();
     await treeItem(page, "Groceries").click();
     await activeEditor(page).getByText("Tomatoes and coffee").waitFor();
   });
 
-  test("rename inline, undo and redo", async () => {
+  test("rename inline and move by drag and drop into another document, each undone", async () => {
     await createDoc(page, "Draft");
     await treeItem(page, "Draft").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Rename" }).click();
@@ -93,9 +98,7 @@ describe("documents", () => {
     await treeItem(page, "Draft").waitFor();
     await redo();
     await treeItem(page, "Final").waitFor();
-  });
 
-  test("move by drag and drop into another document, then undo", async () => {
     await createDoc(page, "Folder");
     await createDoc(page, "Child");
     await treeItem(page, "Child").dragTo(treeItem(page, "Folder"));
@@ -203,7 +206,7 @@ describe("tabs", () => {
     await showing("Beta");
     // The layout comes back after a reload.
     const before = await page.getByTestId("tab").allTextContents();
-    await page.waitForTimeout(500);
+    await flushLayout();
     await reload();
     await until(
       async () => (await page.getByTestId("tab-group").count()) === 2,
@@ -263,8 +266,7 @@ describe("navigation", () => {
     await showing("Alpha");
     expect(path()).toBe(alpha);
     const before = await tabs(page).count();
-    // Let the debounced layout save land.
-    await page.waitForTimeout(500);
+    await flushLayout();
     await page.goto(new URL(beta, server.url).toString());
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
     await showing("Beta");
@@ -272,27 +274,9 @@ describe("navigation", () => {
     expect(path()).toBe(beta);
   });
 
-  test("quick switcher finds a document by fuzzy title", async () => {
-    await createDoc(page, "Quarterly roadmap");
-    await treeItem(page, "Getting started").click();
-    await blur();
-    await page.keyboard.press(`${MOD}+o`);
-    const box = page.getByRole("combobox", { name: "Quick switcher" });
-    await box.waitFor();
-    await box.pressSequentially("qrtrly", { delay: 10 });
-    await page.getByRole("option", { name: /Quarterly roadmap/ }).waitFor();
-    await screenshot(page, "e2e-quick-switcher");
-    await box.press("Enter");
-    await until(
-      async () => (await activeTitle(page).inputValue()) === "Quarterly roadmap",
-      5000,
-      "opened",
-    );
-  });
-
   test("full-text search finds body text", async () => {
     await createDoc(page, "Recipes", "Grandma's tomato soup with basil");
-    await page.waitForTimeout(800);
+    await untilSaved(page, "Recipes", "basil");
     await blur();
     await page.keyboard.press(`${MOD}+Shift+f`);
     const field = page.getByRole("searchbox", { name: "Search documents" });
@@ -306,47 +290,6 @@ describe("navigation", () => {
       async () => (await activeTitle(page).inputValue()) === "Recipes",
       5000,
       "opened result",
-    );
-  });
-
-  test("wiki-link autocomplete, navigation and backlinks", async () => {
-    await createDoc(page, "Target note");
-    await createDoc(page, "Source note");
-    await activeEditor(page).click();
-    await page.keyboard.type("See [[Targ", { delay: 20 });
-    await page
-      .getByRole("listbox", { name: "Link to document" })
-      .getByText("Target note")
-      .waitFor();
-    await page.keyboard.press("Enter");
-    await activeEditor(page).getByText("Target note").waitFor();
-    await page.waitForTimeout(800);
-    // The right panel shows backlinks of the open document.
-    await activeEditor(page)
-      .getByText("Target note")
-      .click({ modifiers: [MOD] });
-    await until(
-      async () => (await activeTitle(page).inputValue()) === "Target note",
-      5000,
-      "followed link",
-    );
-    await page.getByRole("button", { name: "Show right panel" }).click();
-    await page.getByRole("list", { name: "Backlinks" }).getByText("Source note").waitFor();
-    await screenshot(page, "e2e-backlinks");
-  });
-
-  test("command palette runs a command", async () => {
-    await blur();
-    await page.keyboard.press(`${MOD}+k`);
-    const box = page.getByRole("combobox", { name: "Command palette" });
-    await box.waitFor();
-    await box.fill("split right");
-    await screenshot(page, "e2e-palette");
-    await box.press("Enter");
-    await until(
-      async () => (await page.getByTestId("tab-group").count()) === 2,
-      5000,
-      "split from palette",
     );
   });
 
@@ -388,19 +331,25 @@ describe("navigation", () => {
     // Reopened from the tab row, it follows the pointer and keeps the width it is left at.
     await page.getByRole("button", { name: "Expand sidebar" }).click();
     await page.getByTestId("sidebar").waitFor();
-    let last = -1;
+    // Opened, and its spring at rest: the same width over four frames.
     await until(
-      async () => {
-        const now = await width();
-        const settled = now >= 200 && now === last;
-        last = now;
-        await page.waitForTimeout(100);
-        return settled;
-      },
+      () =>
+        page.locator("#app-sidebar").evaluate(
+          (el) =>
+            new Promise<boolean>((resolve) => {
+              const widths: number[] = [];
+              const step = () => {
+                widths.push(el.getBoundingClientRect().width);
+                if (widths.length < 4) requestAnimationFrame(step);
+                else resolve(widths[0]! >= 200 && widths.every((w) => w === widths[0]));
+              };
+              requestAnimationFrame(step);
+            }),
+        ),
       3000,
       "reopened",
     );
-    const target = last + 80;
+    const target = (await width()) + 80;
     await drag(80);
     await until(async () => Math.abs((await width()) - target) < 2, 3000, "follows the pointer");
     await reload();

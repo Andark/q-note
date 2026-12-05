@@ -101,14 +101,16 @@ exportWorkspace({ read, blob? }, workspaceId, { attachmentsFolder?, onEntry?, re
   // one body or attachment at a time (each `read` may be its own transaction). The hosted core runs
   // it over its Postgres ports, so it exports exactly what the caller can read. `rewriteLinks`
   // (@lydie/markdown's, passed in: the runtime does not depend on it) turns links to files by id
-  // (`attachment:<id>`, API URLs; the core passes it) into the files' paths in the folder.
+  // (`attachment:<id>`, API URLs; the core passes it) into the files' paths in the folder, and
+  // embeds of databases by id into their names (`planFolder`'s `databaseLink`).
   // `sections` (contract `FolderSections`) puts top-level documents in a folder per section (the
   // core: per teamspace unless there is one shared space, "Private", "Shared with you").
 zipStream(entries) → ReadableStream<Uint8Array>   // fflate, one entry in memory; text deflated
 exportFilename(name, now) → "Notes 2026-11-15.zip"
 // workspace.export (handlers/workspace.ts): zips exportWorkspace over the query's transaction
 // and hands it to the `exports?: Exports` port of createRuntime ({ save({ workspaceId, filename,
-// data }) → { url, expiresAt }, workspaceName? /* when the workspace has no row here */ }): the
+// data }) → { url, expiresAt }, workspaceName? /* when the workspace has no row here */,
+// rewriteLinks? /* passed to exportWorkspace; the browser's port has it */ }): the
 // zip is named after the workspace's row (`workspaces` port). A blob URL in the browser (apps/web), a save
 // dialog on the desktop, the current directory in the CLI. Without the port it fails `internal`.
 // `ExecuteOptions.onProgress({ done, total })` (`ctx.progress` in query handlers) hears how many
@@ -159,7 +161,8 @@ targetKey(target)                             // link target → title key; "X.b
 //   DatabasesWrite { insert, update, insertProperty, updateProperty, insertView, updateView },
 //   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany? / docs.updateMany? (bulk)
 // DbTx (+ writes, oplog, savepoint?). Optional capabilities: docs.childEntries/ancestors/
-// findAllByLinkKey/findAllByLinkKeys/slotKeys/trashed/purge, links.blockBacklinks/from/unresolved,
+// findAllByLinkKey/findAllByLinkKeys/slotKeys/trashed/purge/withPropertyValue (doc.deletePropertyValue;
+// without it the handler reads the tree), links.blockBacklinks/from/unresolved,
 // activity.latestMany/insertMany/updateMany, Search.mentions, Blob.has. Plus LinkRow, BlockRow,
 // HistoryRow, SlotAnchor, SlotKeys, AttachmentPatch, MentionsQuery. `workspaces?` (WorkspacesRead
 // { get } / WorkspacesWrite { update(id, WorkspacePatch) }, WorkspaceRecord): the workspace's own
@@ -213,7 +216,7 @@ parseLayout(value): Layout | null
   (`link.file()`); `link.asFile()` / `file(link)` give a `FileValue` whose `properties` are the
   linked page's stored values, typed by its collection's schema (dates as dates, relations as
   links, one hop further). `note.Tasks.filter(!value.asFile().properties.Done)
-  .map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
+.map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
 - Loading (`related.ts`): a formula that reads a relation loads its pages (every relation is
   followed anyway). When it also opens pages (`asFile`, `linksTo`, `file(…)`), the planner asks
   for the related collection's schema (`resolveSchemas`) and follows that collection's
@@ -384,6 +387,11 @@ hosted core (which runs these handlers).
 - Renaming an option (`database.updateOption`) renames it in the collection's automations too
   (`renameAutomationValues`: triggers on that property, values its page actions set), in the same
   undo step. Buttons and actions on other collections' pages keep the old name (follow-up).
+- It renames it in the collection's filter and in its views' filters and groups as well
+  (`renameFilterValues`). Expressions, and filters of relations in other collections
+  (`relation.filter`; editing those needs access there), keep the old name.
+- A status option joins the end of its group (`optionIndex` in the contract: To-do for a value that
+  was not an option), so sorting follows the order the groups are shown in.
 - `database.pressButton` (composite) runs the button's actions with `ctx.runActions`, labelled
   `kind: "button"`.
 - Views: a button has no value (`cellValue` null); a view that sorts, filters or groups by one runs
@@ -547,7 +555,7 @@ hosted core (which runs these handlers).
 ## Threads (`handlers/thread.ts`)
 
 - Ports: `threads?: ThreadsRead (& ThreadsWrite)` on `DbRead`/`DbTx`: `get`, `list(documentId,
-  { includeDeleted? })` (threads and replies, oldest first), `insert`, `update`, `purgeFor(docIds)`.
+{ includeDeleted? })` (threads and replies, oldest first), `insert`, `update`, `purgeFor(docIds)`.
   One `ThreadRow` per thread and per reply (`parentId`); `assembleThreads(rows)` builds `Thread[]`
   and leaves deleted replies out. `openThreads(tx, documentId)` is for `doc.get`.
 - `thread.create` with a quote finds it in `ctx.extract(body).text` (as given, then as plain text
