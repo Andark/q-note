@@ -92,7 +92,7 @@ const config: Configuration = {
     // app_id, X11 WM_CLASS), which Electron takes from desktopName, so the dock matches windows to
     // the entry. The .deb's Homepage comes from here too.
     desktopName: "lydie.desktop",
-    homepage: "https://github.com/Andark/qt-note",
+    homepage: "https://github.com/Andark/q-note",
     // Read by the updater on macOS (updateMethod in src/main/update-feed.ts): an unsigned macOS
     // build cannot install an update, so it offers the release page instead of downloading.
     // Windows builds and the AppImage install updates either way; a .deb never does.
@@ -120,6 +120,8 @@ const config: Configuration = {
   // desktop's databases are in the main process), the service worker (not registered in the
   // desktop app), and KaTeX's woff/ttf fallbacks (Chromium takes the woff2 listed first).
   extraResources: [
+    { from: "build/icon.png", to: "icons/light.png" },
+    { from: "build/icon-dark.png", to: "icons/dark.png" },
     {
       from: "../web/dist",
       to: "web",

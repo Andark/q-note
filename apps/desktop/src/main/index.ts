@@ -8,7 +8,16 @@ import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
 import { createMcpControl } from "@lydie/mcp-local";
 import { DEFAULT_QUICK_CAPTURE, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
-import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  Menu,
+  nativeTheme,
+  session,
+  shell,
+} from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
 import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
@@ -172,9 +181,20 @@ async function start() {
     );
     if (languages.length) ses.setSpellCheckerLanguages(languages);
   }
-  // Unpackaged runs are Electron.app, whose Dock icon is Electron's: show Lydie's instead, in
-  // blue to tell it from the installed app.
-  if (!app.isPackaged && !background) app.dock?.setIcon(join(mainDir, "../../build/icon-dev.png"));
+  // Follow the app's light/dark/system theme in the running macOS Dock icon.
+  // Finder and the app bundle use the light icon embedded in icon.icns.
+  if (process.platform === "darwin" && !background) {
+    const updateDockIcon = () => {
+      const dark = nativeTheme.shouldUseDarkColors;
+      const icon = app.isPackaged
+        ? join(process.resourcesPath, "icons", dark ? "dark.png" : "light.png")
+        : join(mainDir, "../../build", dark ? "icon-dark.png" : "icon.png");
+      app.dock?.setIcon(icon);
+    };
+    updateDockIcon();
+    nativeTheme.on("updated", updateDockIcon);
+    app.once("will-quit", () => nativeTheme.removeListener("updated", updateDockIcon));
+  }
 
   const os: OperatingSystem =
     process.platform === "darwin"

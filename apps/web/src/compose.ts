@@ -35,7 +35,7 @@ export type ComposeOptions = {
 
 export const ABOUT = {
   licence: "AGPL-3.0-only",
-  sourceUrl: "https://github.com/Andark/qt-note",
+  sourceUrl: "https://github.com/Andark/q-note",
 };
 
 export async function compose(options: ComposeOptions = {}): Promise<Composition> {

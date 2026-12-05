@@ -20,6 +20,7 @@
     "measure": "bun scripts/measure.ts",
     "typecheck": "bun check",
     "dist:mac": "bun run build && electron-builder --config electron-builder.config.ts --mac dir --arm64",
+    "build:icons": "bun scripts/build-icons.ts",
     "build:native": "bun scripts/build-native.ts"
   },
   "dependencies": {

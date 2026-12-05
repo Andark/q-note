@@ -72,3 +72,11 @@ internally, not yet a way to extend it:
 ## Licence
 
 AGPL-3.0 (see `LICENSE`). Packages marked MIT in `AGENTS.md` are MIT, each with its own `LICENSE`.
+
+## QtNote icon artwork
+
+The approved landscape artwork and its dark variant are in `apps/desktop/build/branding/`.
+On macOS, run `bun --filter=@lydie/desktop run build:icons` after changing these sources to
+regenerate the committed PNG, ICNS and Linux icon sizes. Finder uses the light ICNS; the running
+macOS Dock icon follows QtNote's light, dark or system appearance setting. Both runtime variants
+are packaged under `Contents/Resources/icons/`.
