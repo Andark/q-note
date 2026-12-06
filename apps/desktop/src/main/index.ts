@@ -76,12 +76,12 @@ app.setName("Q.Note");
 // Tests and the dev script point userData elsewhere so they never touch a real profile.
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));
 else
-  app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "qt-note" : "qt-note Dev"));
+  app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "q-note" : "q-note Dev"));
 
 // Windows: taskbar grouping, the jump list and notifications go by this id, which must be
 // electron-builder's appId (the installer's shortcut carries it). Development runs get their own.
 if (process.platform === "win32") {
-  app.setAppUserModelId(app.isPackaged ? "com.andark.qt-note" : "com.andark.qt-note.dev");
+  app.setAppUserModelId(app.isPackaged ? "com.qhouse.q-note" : "com.qhouse.q-note.dev");
 }
 // Linux: the desktop file (electron-builder's `executableName` "lydie"), which the taskbar's icon
 // and `setAsDefaultProtocolClient` (xdg-settings) use.
@@ -264,7 +264,7 @@ async function start() {
     secrets,
     packaged: app.isPackaged,
     openExternal: (url) => shell.openExternal(url),
-    // Only a packaged app has the lydie:// scheme registered, so only it can receive the return.
+    // Only a packaged app has the q-note:// scheme registered, so only it can receive the return.
     signInReturn: app.isPackaged ? `${DEEP_LINK_SCHEME}://auth/callback` : null,
   });
   takeSignInLink = (url) => hosted.takeSignInLink(url);

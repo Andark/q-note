@@ -39,5 +39,5 @@ export const APP_SCHEME = "lydie-app";
 export const WEB_HOST = "web";
 export const DIAGNOSTICS_HOST = "diagnostics";
 
-// Scheme for deep links into the app (lydie://…).
-export const DEEP_LINK_SCHEME = "qt-note";
+// Scheme for deep links into the app (q-note://…).
+export const DEEP_LINK_SCHEME = "q-note";

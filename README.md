@@ -13,7 +13,7 @@ bun --filter=@lydie/desktop run dist:mac
 ```
 
 The Apple silicon app is built at `apps/desktop/dist/mac-arm64/Q.Note.app`. It uses its own
-`qt-note` settings directory and URL scheme. Update checks are disabled by default; an update
+`q-note` settings directory and URL scheme. Update checks are disabled by default; an update
 feed can be explicitly configured with `LYDIE_UPDATE_REPO` or `LYDIE_UPDATE_URL`. Internal
 `@lydie/*` package names and file formats are retained to ease upstream merges.
 

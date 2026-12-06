@@ -82,7 +82,7 @@ function publish(): Configuration["publish"] {
 }
 
 const config: Configuration = {
-  appId: "com.andark.qt-note",
+  appId: "com.qhouse.q-note",
   productName: "Q.Note",
   copyright: "Copyright © Lydie",
   directories: { output: "dist", buildResources: "resources" },
@@ -157,7 +157,7 @@ const config: Configuration = {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
-  protocols: [{ name: "Q.Note", schemes: ["qt-note"] }],
+  protocols: [{ name: "Q.Note", schemes: ["q-note"] }],
   // Only the native binaries of the platform and architecture being packaged (afterPack.ts).
   afterPack: "./scripts/after-pack.ts",
   generateUpdatesFilesForAllChannels: false,
@@ -206,7 +206,7 @@ const config: Configuration = {
     artifactName: `Q.Note-Setup-\${version}-\${arch}${winUnsigned}.\${ext}`,
   },
   linux: {
-    // The binary and the desktop entry are "lydie" (lydie.desktop, with the lydie:// handler from
+    // The binary and the desktop entry are "lydie" (lydie.desktop, with the q-note:// handler from
     // `protocols`), and StartupWMClass follows desktopName.
     executableName: "lydie",
     syncDesktopName: true,

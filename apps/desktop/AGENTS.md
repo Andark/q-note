@@ -209,7 +209,7 @@ bun run typecheck
 Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder=<path>`,
 `--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), a plain folder
 path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
-directories), `lydie://…` deep links (`lydie://auth/callback` is the return
+directories), `q-note://…` deep links (`q-note://auth/callback` is the return
 of a Google sign-in in the system browser, taken by `HostedManager.takeSignInLink`, never routed to
 a window; packaged builds only, where the scheme is registered). macOS delivers links and folders
 in `open-url`/`open-file`; Windows and Linux put them on the command line, at launch and in the
@@ -217,8 +217,8 @@ in `open-url`/`open-file`; Windows and Linux put them on the command line, at la
 (Electron-free: Chromium's switches are skipped wherever they are, `--` ends them, an unpackaged
 run's first argument is the app path). On Windows the scheme is registered as `Lydie.exe -- "%1"`,
 so a link can never pass a Chromium switch. A second start with nothing to open brings the last
-window forward. Windows' AppUserModelID is `co.lydie.app` (electron-builder's appId;
-`co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
+window forward. Windows' AppUserModelID is `com.qhouse.q-note` (electron-builder's appId;
+`com.qhouse.q-note.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
 windows shown inactive and never focused, no background throttling, and Chromium's
 `disable-backgrounding-occluded-windows` and `disable-renderer-backgrounding`, without which a
 covered window gets no frames and closing dialogs never finish; the e2e launches set it through
@@ -373,8 +373,8 @@ allows https for its own fetches.
 
 ## Packaging notes
 
-- Bundle id `co.lydie.app`, icon `build/icon.icns` (generated with `build/icon.png`; unpackaged runs
-  set a blue Dock icon, `build/icon-dev.png`, to tell them from the installed app), `lydie://` registered, folders open
+- Bundle id `com.qhouse.q-note`, icon `build/icon.icns` (generated with `build/icon.png`; unpackaged runs
+  set a blue Dock icon, `build/icon-dev.png`, to tell them from the installed app), `q-note://` registered, folders open
   with "Open With" (CFBundleDocumentTypes `public.folder`, handled by `open-file`).
 - Windows: NSIS, one installer per arch (`buildUniversalInstaller: false`), per user, icon made
   from `build/icon.png`; `build/installer.nsh` adds "Open in Lydie" (`--open-folder="%V"`) to
