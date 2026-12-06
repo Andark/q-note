@@ -905,8 +905,8 @@ function TabBar({
       {/* Roving tabindex: the selected tab is the tab stop, not the list. The padding (taken back
           by the margin) keeps the focus ring inside the scrolling list, and is as wide as a foot of
           the active tab, which the list would clip otherwise. It runs under the buttons either
-          side (z-20), where a foot is all but flat, so the tabs sit close to them. The list leaves
-          1px above the card so the active tab's fill cannot paint over a page cover.
+          side (z-20), where a foot is all but flat, so the tabs sit close to them. The list overlaps
+          the card's top border by 1px to join the active tab to the card.
           The gap keeps a neighbour's hover pill clear of the active tab's foot. */}
       {/* oxlint-disable-next-line jsx-a11y/interactive-supports-focus */}
       <div
@@ -914,7 +914,7 @@ function TabBar({
         role="tablist"
         aria-label="Open tabs"
         className={clsx(
-          "relative -mr-3 mb-px flex min-w-0 items-center gap-1.5 self-stretch overflow-x-auto pr-4 [scrollbar-width:none]",
+          "relative -mr-3 -mb-px flex min-w-0 items-center gap-1.5 self-stretch overflow-x-auto pr-4 [scrollbar-width:none]",
           topLeft ? "-ml-4 pl-4" : "-ml-1 pl-1",
           // The dragged tab is drawn from its own row, above the other rows and the buttons.
           drag?.sourceGroupId === groupId ? "z-30" : "z-10",
