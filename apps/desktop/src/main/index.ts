@@ -71,7 +71,7 @@ if (background) {
   app.commandLine.appendSwitch("disable-renderer-backgrounding");
 }
 
-app.setName("QtNote");
+app.setName("Q.Note");
 
 // Tests and the dev script point userData elsewhere so they never touch a real profile.
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));

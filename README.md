@@ -1,7 +1,7 @@
-# QtNote
+# Q.Note
 
-QtNote is a personal fork of [Lydie](https://github.com/lydiehq/lydie). The project and repository
-are named `qt-note`; the desktop product is named **QtNote**. Upstream copyright and licences
+Q.Note is a personal fork of [Lydie](https://github.com/lydiehq/lydie). The project and repository
+are named `q-note`; the desktop product is named **Q.Note**. Upstream copyright and licences
 are preserved.
 
 For local development with agent chats enabled in desktop folder workspaces:
@@ -12,7 +12,7 @@ bun install --frozen-lockfile
 bun --filter=@lydie/desktop run dist:mac
 ```
 
-The Apple silicon app is built at `apps/desktop/dist/mac-arm64/QtNote.app`. It uses its own
+The Apple silicon app is built at `apps/desktop/dist/mac-arm64/Q.Note.app`. It uses its own
 `qt-note` settings directory and URL scheme. Update checks are disabled by default; an update
 feed can be explicitly configured with `LYDIE_UPDATE_REPO` or `LYDIE_UPDATE_URL`. Internal
 `@lydie/*` package names and file formats are retained to ease upstream merges.
@@ -73,10 +73,10 @@ internally, not yet a way to extend it:
 
 AGPL-3.0 (see `LICENSE`). Packages marked MIT in `AGENTS.md` are MIT, each with its own `LICENSE`.
 
-## QtNote icon artwork
+## Q.Note icon artwork
 
 The approved landscape artwork and its dark variant are in `apps/desktop/build/branding/`.
 On macOS, run `bun --filter=@lydie/desktop run build:icons` after changing these sources to
 regenerate the committed PNG, ICNS and Linux icon sizes. Finder uses the light ICNS; the running
-macOS Dock icon follows QtNote's light, dark or system appearance setting. Both runtime variants
+macOS Dock icon follows Q.Note's light, dark or system appearance setting. Both runtime variants
 are packaged under `Contents/Resources/icons/`.

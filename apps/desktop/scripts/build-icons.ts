@@ -14,18 +14,17 @@ for (const [source, output] of [
   ["light", "icon"],
   ["dark", "icon-dark"],
 ] as const) {
-  run("sips", [
-    "-z",
-    "1024",
-    "1024",
+  run("swift", [
+    "-module-cache-path",
+    join(tmpdir(), "q-note-swift-cache"),
+    join(import.meta.dirname, "render-macos-icon.swift"),
     join(build, "branding", `${source}.png`),
-    "--out",
     join(build, `${output}.png`),
   ]);
 }
 const temporary = mkdtempSync(join(tmpdir(), "qtnote-icons-"));
 // iconutil requires the .iconset suffix.
-const iconset = join(temporary, "QtNote.iconset");
+const iconset = join(temporary, "Q.Note.iconset");
 mkdirSync(iconset);
 try {
   for (const size of [16, 32, 128, 256, 512]) {

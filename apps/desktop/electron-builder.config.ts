@@ -83,11 +83,11 @@ function publish(): Configuration["publish"] {
 
 const config: Configuration = {
   appId: "com.andark.qt-note",
-  productName: "QtNote",
+  productName: "Q.Note",
   copyright: "Copyright © Lydie",
   directories: { output: "dist", buildResources: "resources" },
   extraMetadata: {
-    name: "qt-note",
+    name: "q-note",
     // Linux: the desktop entry is lydie.desktop and windows carry the app id "lydie" (Wayland
     // app_id, X11 WM_CLASS), which Electron takes from desktopName, so the dock matches windows to
     // the entry. The .deb's Homepage comes from here too.
@@ -157,7 +157,7 @@ const config: Configuration = {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
-  protocols: [{ name: "QtNote", schemes: ["qt-note"] }],
+  protocols: [{ name: "Q.Note", schemes: ["qt-note"] }],
   // Only the native binaries of the platform and architecture being packaged (afterPack.ts).
   afterPack: "./scripts/after-pack.ts",
   generateUpdatesFilesForAllChannels: false,
@@ -187,9 +187,9 @@ const config: Configuration = {
     entitlements: hasCertificate ? entitlements : undefined,
     entitlementsInherit: hasCertificate ? entitlements : undefined,
     notarize: hasCertificate,
-    artifactName: `QtNote-\${version}-\${arch}-mac${unsigned}.\${ext}`,
+    artifactName: `Q.Note-\${version}-\${arch}-mac${unsigned}.\${ext}`,
   },
-  dmg: { artifactName: `QtNote-\${version}-\${arch}${unsigned}.\${ext}` },
+  dmg: { artifactName: `Q.Note-\${version}-\${arch}${unsigned}.\${ext}` },
   win: {
     ...(existsSync(iconPng) ? { icon: iconPng } : {}),
     target: [{ target: "nsis", arch: ["x64", "arm64"] }],
@@ -203,7 +203,7 @@ const config: Configuration = {
     buildUniversalInstaller: false,
     // "Open in Lydie" on folders in Explorer.
     include: join(import.meta.dirname, "build", "installer.nsh"),
-    artifactName: `QtNote-Setup-\${version}-\${arch}${winUnsigned}.\${ext}`,
+    artifactName: `Q.Note-Setup-\${version}-\${arch}${winUnsigned}.\${ext}`,
   },
   linux: {
     // The binary and the desktop entry are "lydie" (lydie.desktop, with the lydie:// handler from
@@ -219,7 +219,7 @@ const config: Configuration = {
       { target: "AppImage", arch: ["x64", "arm64"] },
       { target: "deb", arch: ["x64", "arm64"] },
     ],
-    artifactName: "QtNote-${version}-${arch}.${ext}",
+    artifactName: "Q.Note-${version}-${arch}.${ext}",
   },
   // "New Window" in the dock's and launcher's menu: a new window in the running app. Set per
   // target, not under `linux`: electron-builder merges a target's options into `linux` by
