@@ -905,17 +905,16 @@ function TabBar({
       {/* Roving tabindex: the selected tab is the tab stop, not the list. The padding (taken back
           by the margin) keeps the focus ring inside the scrolling list, and is as wide as a foot of
           the active tab, which the list would clip otherwise. It runs under the buttons either
-          side (z-20), where a foot is all but flat, so the tabs sit close to them. The list runs
-          2px into the card, above it, so the active tab covers the card's top hairline and the
-          inset highlight under it (dark mode), and joins it. The gap keeps a neighbour's hover
-          pill clear of the active tab's foot. */}
+          side (z-20), where a foot is all but flat, so the tabs sit close to them. The list leaves
+          1px above the card so the active tab's fill cannot paint over a page cover.
+          The gap keeps a neighbour's hover pill clear of the active tab's foot. */}
       {/* oxlint-disable-next-line jsx-a11y/interactive-supports-focus */}
       <div
         ref={list}
         role="tablist"
         aria-label="Open tabs"
         className={clsx(
-          "relative -mr-3 -mb-[2px] flex min-w-0 items-center gap-1.5 self-stretch overflow-x-auto pr-4 pb-[2px] [scrollbar-width:none]",
+          "relative -mr-3 mb-px flex min-w-0 items-center gap-1.5 self-stretch overflow-x-auto pr-4 [scrollbar-width:none]",
           topLeft ? "-ml-4 pl-4" : "-ml-1 pl-1",
           // The dragged tab is drawn from its own row, above the other rows and the buttons.
           drag?.sourceGroupId === groupId ? "z-30" : "z-10",
@@ -1301,7 +1300,7 @@ const TabButton = memo(function TabButton({
 
 // The active tab is part of its group's card, as in Dia: the card's colour and hairline run up
 // around it and its feet flare out into the card's top edge. It reaches 7px below the tab, to the
-// bottom of the tab list (2px into the card), and 3px above it so the label sits near its middle.
+// tab list's clipping edge, and 3px above it so the label sits near its middle.
 // As in Dia, its top edge catches the light (`--depth-shine`, dark mode only), fading down the sides.
 // `tint`: the colour its view has at the top (`useSetTabTint`: a page's cover), in place of the card's.
 function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: string | null }) {

@@ -248,8 +248,8 @@ useTitleBarInset(platform), titleBarInset
   tabs on the background over a card (`tab-group-card`); the right panel as a card of its own
   with its panel tabs in the same row. As in Dia, the active tab is cut from its card
   (`ActiveTabShape`: the card's colour and hairline run up around it, and its feet curve out into
-  the card's top edge; the tab list runs 2px into the card to cover its hairline and, in dark
-  mode, the inset highlight under it; its top edge catches the light, `--depth-shine`, fading
+  the card's top edge; the tab list leaves a 1px bottom margin so its fill never overlaps a page cover;
+  its top edge catches the light, `--depth-shine`, fading
   into the hairline down its sides, in dark mode only); a view can tint it (`useSetTabTint`, kept in
   `host.tabTints`, not saved): the shape takes the colour in place of the card's and the tab's ink
   turns white or black by the tint's tone (`TINT_INK`); a first tab on
