@@ -1,0 +1,119 @@
+diff --git a/apps/web/e2e/links-features.e2e.ts b/apps/web/e2e/links-features.e2e.ts
+index ba13f032..3e79b9cb 100644
+--- a/apps/web/e2e/links-features.e2e.ts
++++ b/apps/web/e2e/links-features.e2e.ts
+@@ -1170,6 +1170,45 @@ describe("pasting and dropping files", () => {
+     expect(await attachmentNames()).toEqual(["image.png"]);
+   });
+ 
++  test("pasted images with the same name keep their own content during overlapping uploads", async () => {
++    await note("Repeated images", "Pictures");
++    await page.keyboard.press("Enter");
++    const pictures = await page.evaluate(() =>
++      [2, 3, 4].map((size) => {
++        const canvas = document.createElement("canvas");
++        canvas.width = canvas.height = size;
++        const context = canvas.getContext("2d")!;
++        context.fillStyle = size === 2 ? "red" : size === 3 ? "blue" : "green";
++        context.fillRect(0, 0, size, size);
++        return { name: "image.png", type: "image/png", base64: canvas.toDataURL().split(",")[1]! };
++      }),
++    );
++    await transfer("paste", focusedEditor, [pictures[0]!]);
++    const first = activeEditor(page).locator("img[alt='image.png']");
++    await until(() => first.evaluate((img) => (img as HTMLImageElement).naturalWidth === 2));
++    // A second paste can arrive before the previous upload finishes.
++    await Promise.all([
++      transfer("paste", focusedEditor, [pictures[1]!]),
++      transfer("paste", focusedEditor, [pictures[2]!]),
++    ]);
++    await until(() => attachmentNames().then((names) => names.length === 3));
++    expect(await attachmentNames()).toEqual(["image 2.png", "image 3.png", "image.png"]);
++    const widths = () =>
++      activeEditor(page)
++        .locator("img")
++        .evaluateAll((images) =>
++          images.map((img) => (img as HTMLImageElement).naturalWidth).sort(),
++        );
++    await until(async () => JSON.stringify(await widths()) === "[2,3,4]");
++    expect(await first.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(2);
++    expect(await widths()).toEqual([2, 3, 4]);
++    await untilSaved(page, "Repeated images", "image 3.png");
++    await page.reload();
++    await activeEditor(page).waitFor();
++    await until(async () => JSON.stringify(await widths()) === "[2,3,4]");
++    expect(await widths()).toEqual([2, 3, 4]);
++  });
++
+   test("files dropped on a page land between the blocks under the pointer", async () => {
+     await note("Dropped", "alpha", "beta", "gamma");
+     const handled = await transfer(
+diff --git a/plugins/slash-menu/src/index.tsx b/plugins/slash-menu/src/index.tsx
+index 136a5f08..a402c543 100644
+--- a/plugins/slash-menu/src/index.tsx
++++ b/plugins/slash-menu/src/index.tsx
+@@ -121,6 +121,9 @@ function pickFiles(accept: string): Promise<File[]> {
+   });
+ }
+ 
++// Name allocation and insertion must not overlap for two pastes in the same workspace.
++const uploadQueues = new WeakMap<AppApi["backend"], Map<string, Promise<void>>>();
++
+ // Adds files as attachments and embeds them (`![[name.png]]`, as Obsidian does) at `at` (the
+ // selection by default; a drop passes where it landed). In a cloud workspace, files of a type its
+ // core refuses are skipped and named in one toast.
+@@ -132,10 +135,20 @@ export async function uploadInto(
+ ) {
+   // The document may change while the files are read and stored: follow the position.
+   const tracked = trackPosition(editor, at);
++  const documentId = docIdOfEditor(editor) ?? activeDocId(app);
++  let queues = uploadQueues.get(app.backend);
++  if (!queues) uploadQueues.set(app.backend, (queues = new Map()));
++  const workspaceId = app.workspace.workspaceId;
++  const previous = queues.get(workspaceId) ?? Promise.resolve();
++  const pending = previous
++    .catch(() => {})
++    .then(() => addAndEmbed(app, editor, files, tracked, documentId));
++  queues.set(workspaceId, pending);
+   try {
+-    await addAndEmbed(app, editor, files, tracked);
++    await pending;
+   } finally {
+     tracked.stop();
++    if (queues.get(workspaceId) === pending) queues.delete(workspaceId);
+   }
+ }
+ 
+@@ -144,11 +157,22 @@ async function addAndEmbed(
+   editor: Editor,
+   files: readonly File[],
+   tracked: { get(): number },
++  documentId: string | null,
+ ) {
+   const embeds = [];
+   const skipped: string[] = [];
+   const hosted = app.workspace.mode === "synced";
+-  const documentId = docIdOfEditor(editor) ?? activeDocId(app);
++  const [{ uniqueFileName }, existing] = await Promise.all([
++    import("@lydie/plugin-api/import"),
++    app.backend.query("attachment.list", {
++      workspaceId: app.workspace.workspaceId,
++      includeDeleted: true,
++    }),
++  ]);
++  // Keep trashed names reserved too: undoing a deletion must not retarget an old embed.
++  const taken = new Set(
++    existing.map((attachment) => attachment.filename.normalize("NFC").toLowerCase()),
++  );
+   for (const file of files) {
+     const contentType = contentTypeOfFile(file.name, file.type);
+     if (attachmentRefusal({ name: file.name, contentType }, { hosted, importing: false })) {
+@@ -159,7 +183,7 @@ async function addAndEmbed(
+       {
+         workspaceId: app.workspace.workspaceId,
+         documentId,
+-        filename: file.name,
++        filename: uniqueFileName(file.name, taken),
+         contentType,
+         data: new Uint8Array(await file.arrayBuffer()),
+       },

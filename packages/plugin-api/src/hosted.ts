@@ -217,6 +217,7 @@ export type AccountApi = {
   // Workspaces on this device that need no account: this browser's, or the recently opened folders
   // (desktop), newest first.
   localWorkspaces(): readonly LocalWorkspaceSummary[];
+  refreshLocalWorkspaces?(): Promise<void>;
   // Shows one of `localWorkspaces()` in place of this window. Rejects when it cannot be opened (a
   // folder that was moved or deleted).
   openLocalWorkspace(id: string): Promise<void>;

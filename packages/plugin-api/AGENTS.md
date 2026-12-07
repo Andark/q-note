@@ -631,3 +631,5 @@ openZip(blob) → ZipEntry[] { path, size, modified, blob(), read(), text() }   
 Tests: `src/import/*.test.ts` (zip, placeholders, names, ids); `runImport` against a real local
 backend in @lydie/app `src/backend/import.test.ts`; `fromHtml` in @lydie/app
 `src/host/editor-facilities.test.ts`.
+
+`AppApi.workspaceFolders` (device permission, folder-capable shells): `currentId`, `list()` (recent folders with optional available/missing/unavailable status), `forget(id)` (history only, never files). AccountApi.refreshLocalWorkspaces optionally refreshes the desktop switcher snapshot when its menu opens.

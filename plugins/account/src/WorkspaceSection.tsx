@@ -100,6 +100,21 @@ export function WorkspaceSection({ close }: { close: () => void }) {
   const currentImage = useWorkspaceImage();
   const currentName = useWorkspaceName();
   const signedIn = state.status === "signed-in";
+  const [local, setLocal] = useState(() => api?.localWorkspaces() ?? []);
+  useEffect(() => {
+    let live = true;
+    if (api?.refreshLocalWorkspaces) {
+      api
+        .refreshLocalWorkspaces()
+        .then(() => {
+          if (live) setLocal([...api.localWorkspaces()]);
+        })
+        .catch((e: unknown) => live && setError(errorMessage(e)));
+    }
+    return () => {
+      live = false;
+    };
+  }, [api]);
 
   useEffect(() => {
     if (!api || !signedIn) return;
@@ -134,7 +149,6 @@ export function WorkspaceSection({ close }: { close: () => void }) {
     );
   };
   const openFolder = api.openFolder;
-  const local = api.localWorkspaces();
   const shown = local.filter((w, i) => i < MAX_FOLDERS || w.current);
 
   return (

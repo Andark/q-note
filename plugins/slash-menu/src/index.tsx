@@ -121,6 +121,9 @@ function pickFiles(accept: string): Promise<File[]> {
   });
 }
 
+// Name allocation and insertion must not overlap for two pastes in the same workspace.
+const uploadQueues = new WeakMap<AppApi["backend"], Map<string, Promise<void>>>();
+
 // Adds files as attachments and embeds them (`![[name.png]]`, as Obsidian does) at `at` (the
 // selection by default; a drop passes where it landed). In a cloud workspace, files of a type its
 // core refuses are skipped and named in one toast.
@@ -132,10 +135,20 @@ export async function uploadInto(
 ) {
   // The document may change while the files are read and stored: follow the position.
   const tracked = trackPosition(editor, at);
+  const documentId = docIdOfEditor(editor) ?? activeDocId(app);
+  let queues = uploadQueues.get(app.backend);
+  if (!queues) uploadQueues.set(app.backend, (queues = new Map()));
+  const workspaceId = app.workspace.workspaceId;
+  const previous = queues.get(workspaceId) ?? Promise.resolve();
+  const pending = previous
+    .catch(() => {})
+    .then(() => addAndEmbed(app, editor, files, tracked, documentId));
+  queues.set(workspaceId, pending);
   try {
-    await addAndEmbed(app, editor, files, tracked);
+    await pending;
   } finally {
     tracked.stop();
+    if (queues.get(workspaceId) === pending) queues.delete(workspaceId);
   }
 }
 
@@ -144,11 +157,22 @@ async function addAndEmbed(
   editor: Editor,
   files: readonly File[],
   tracked: { get(): number },
+  documentId: string | null,
 ) {
   const embeds = [];
   const skipped: string[] = [];
   const hosted = app.workspace.mode === "synced";
-  const documentId = docIdOfEditor(editor) ?? activeDocId(app);
+  const [{ uniqueFileName }, existing] = await Promise.all([
+    import("@lydie/plugin-api/import"),
+    app.backend.query("attachment.list", {
+      workspaceId: app.workspace.workspaceId,
+      includeDeleted: true,
+    }),
+  ]);
+  // Keep trashed names reserved too: undoing a deletion must not retarget an old embed.
+  const taken = new Set(
+    existing.map((attachment) => attachment.filename.normalize("NFC").toLowerCase()),
+  );
   for (const file of files) {
     const contentType = contentTypeOfFile(file.name, file.type);
     if (attachmentRefusal({ name: file.name, contentType }, { hosted, importing: false })) {
@@ -159,7 +183,7 @@ async function addAndEmbed(
       {
         workspaceId: app.workspace.workspaceId,
         documentId,
-        filename: file.name,
+        filename: uniqueFileName(file.name, taken),
         contentType,
         data: new Uint8Array(await file.arrayBuffer()),
       },

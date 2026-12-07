@@ -571,7 +571,7 @@ export function createHost(options: HostOptions): Host {
 
   const device: Pick<
     AppApi,
-    "shortcuts" | "appLock" | "updater" | "screenCapture" | "keepRunning"
+    "shortcuts" | "appLock" | "updater" | "screenCapture" | "keepRunning" | "workspaceFolders"
   > = {
     // A shell without one (the browser, a development build) says so in `capabilities`.
     ...(platform.capabilities.updater ? { updater: platform.updater } : {}),
@@ -594,6 +594,15 @@ export function createHost(options: HostOptions): Host {
         }
       : {}),
     ...(platform.keepRunning ? { keepRunning: platform.keepRunning } : {}),
+    ...(platform.capabilities.canOpenFolder
+      ? {
+          workspaceFolders: {
+            currentId: platform.scope.kind === "local" ? (platform.scope.folder?.id ?? null) : null,
+            list: () => platform.folders.recent(),
+            forget: (id: string) => platform.folders.forget(id),
+          },
+        }
+      : {}),
   };
 
   const available = options.available ?? options.plugins;

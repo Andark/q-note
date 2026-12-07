@@ -119,3 +119,5 @@ url }`, an https GET made by the shell, outside the page's CORS rules (feeds suc
   does not use it at present ("Open in new window" was removed on 2026-11-13).
 - `createTestPlatform` implements both: `test.globalShortcut(accelerator)`, `test.takenShortcuts` and
   the `initialRoute` option.
+
+`RecentFolder.status` optionally reports available/missing/unavailable. Desktop `folders.recent()` checks saved locations without removing unavailable entries. `folders.forget()` removes history only, never files.

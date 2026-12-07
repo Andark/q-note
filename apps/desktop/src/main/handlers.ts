@@ -15,6 +15,7 @@ import type { OriginPolicy, ParsedInput } from "./ipc-validation.ts";
 import type { KeepRunning } from "./keep-running.ts";
 import { applyMenu, popupMenu } from "./menus.ts";
 import { netGetText } from "./net-get.ts";
+import { recentFolderStatus } from "./recent-folders.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { ServiceRegistry } from "./services.ts";
 import type { ShortcutRegistry } from "./shortcuts.ts";
@@ -91,7 +92,7 @@ export function registerHandlers(deps: HandlerDeps) {
     deps.grantedFolders.add(real);
     return { id: real, name: basename(real), path: real } satisfies FolderRef;
   });
-  handle("folders:recent", () => deps.store.recentFolders());
+  handle("folders:recent", () => Promise.all(deps.store.recentFolders().map(recentFolderStatus)));
   handle("folders:forget", ({ id }) => {
     deps.store.forgetRecent(id);
     deps.grantedFolders.delete(id);

@@ -19,6 +19,7 @@ import { GeneralPage } from "./pages/General.tsx";
 import { ImportExportPage } from "./pages/ImportExport.tsx";
 import { PluginsPage } from "./pages/Plugins.tsx";
 import { ShortcutsPage } from "./pages/Shortcuts.tsx";
+import { WorkspacesPage } from "./pages/Workspaces.tsx";
 import { applyPreferences, DEFAULTS, PREFS } from "./preferences.ts";
 import type { Theme } from "./preferences.ts";
 import { SettingsShell } from "./SettingsShell.tsx";
@@ -163,6 +164,16 @@ export const settingsPlugin = definePlugin({
         },
       ],
       component: GeneralPage,
+    });
+    ctx.settings.register({
+      id: "workspaces",
+      title: "Workspaces",
+      order: 15,
+      description: "Saved folders on this device, their locations and availability.",
+      keywords: ["folder path", "recent", "missing", "remove workspace"],
+      sections: [{ title: "Local workspaces", keywords: ["folder", "status", "remove from list"] }],
+      when: (app) => Boolean(app.workspaceFolders),
+      component: WorkspacesPage,
     });
     ctx.settings.register({
       id: "shortcuts",

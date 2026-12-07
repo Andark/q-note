@@ -205,6 +205,10 @@ export async function desktopAccount(
       return created;
     },
     localWorkspaces: () => folders,
+    async refreshLocalWorkspaces() {
+      const next = await recentFolders(platform);
+      folders.splice(0, folders.length, ...next);
+    },
     async openLocalWorkspace(id) {
       const target = folders.find((f) => f.id === id);
       if (!target || target.current) return;

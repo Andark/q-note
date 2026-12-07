@@ -45,7 +45,7 @@ function LockScreen({ lock, state }: { lock: AppLock; state: AppLockState }) {
 
   const withTouchId = async () => {
     setError(null);
-    if (!(await lock.unlockWithTouchId())) setError("Touch ID did not unlock Lydie.");
+    if (!(await lock.unlockWithTouchId())) setError("Touch ID did not unlock Q.Note.");
   };
   // Asks for Touch ID once, in the window in front.
   const asked = useRef(false);
@@ -63,7 +63,7 @@ function LockScreen({ lock, state }: { lock: AppLock; state: AppLockState }) {
     const unlocked = await lock.unlock(secret).catch(() => null);
     setBusy(false);
     if (unlocked === null) {
-      setError("Lydie could not check that. Try again.");
+      setError("Q.Note could not check that. Try again.");
     } else if (!unlocked) {
       setSecret("");
       setError("That is not it. Try again.");
@@ -73,7 +73,7 @@ function LockScreen({ lock, state }: { lock: AppLock; state: AppLockState }) {
   return createPortal(
     <dialog
       open
-      aria-label="Lydie is locked"
+      aria-label="Q.Note is locked"
       className="fixed inset-0 z-[2147483000] m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-canvas p-0 [-webkit-app-region:drag]"
     >
       <form
@@ -81,12 +81,12 @@ function LockScreen({ lock, state }: { lock: AppLock; state: AppLockState }) {
         className="flex w-72 flex-col items-center gap-4 [-webkit-app-region:no-drag]"
       >
         <LydieMark size={40} className="text-gray-900" />
-        <h1 className="text-base font-medium text-gray-900">Lydie is locked</h1>
+        <h1 className="text-base font-medium text-gray-900">Q.Note is locked</h1>
         {forgot ? (
           <div className="flex flex-col gap-3 text-sm text-gray-600">
             <p>
-              Quit Lydie, delete this file, then open Lydie again. That removes the lock; your notes
-              are not affected.
+              Quit Q.Note, delete this file, then open Q.Note again. That removes the lock; your
+              notes are not affected.
             </p>
             <code
               className="rounded bg-gray-950/5 px-2 py-1 text-xs break-all text-gray-800 select-all"

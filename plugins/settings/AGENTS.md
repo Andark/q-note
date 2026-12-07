@@ -116,3 +116,5 @@ page's wording, date groups, session folding and filters, and `pages/Activity.te
 fake backend: sessions and Undo, hosted reads, an older server, retry; `import-summary.test.ts`; `pages/UpdatesRow.test.tsx`: check, download, restart, the release
 link, quiet errors).
 End-to-end: `apps/web/e2e/settings-team.e2e.ts`.
+
+Settings → Workspaces (folder-capable shells) lists saved local folder paths and availability, with manual refresh. Uses device-scoped `app.workspaceFolders`; removing an entry calls only the existing folder-history forget action, never deletes files. Current workspace removal is disabled. Cloud workspaces are managed separately through the account.

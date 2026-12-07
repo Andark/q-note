@@ -14,6 +14,7 @@ import type {
   DownloadResult,
   FileFilter,
   KeepRunning,
+  RecentFolder,
   Updater,
 } from "@lydie/platform";
 import type { ConfirmOptions } from "@lydie/ui";
@@ -529,7 +530,7 @@ export type AppApi = {
     filters?: FileFilter[];
   }): Promise<boolean>;
   editor: EditorFacilities;
-  // `shortcuts`, `appLock`, `updater`, `screenCapture` and `keepRunning` need the "device"
+  // `shortcuts`, `appLock`, `updater`, `screenCapture`, `keepRunning` and `workspaceFolders` need the "device"
   // permission; without it they are absent.
   // System-wide shortcuts the shell owns (desktop only; absent elsewhere). The quick-capture
   // accelerator uses Electron's syntax ("CommandOrControl+Shift+Space"), null when off.
@@ -562,6 +563,12 @@ export type AppApi = {
   // Staying in the system tray when the last window closes (the desktop app on Windows and Linux;
   // absent elsewhere). `trayCertain` is false on Linux, where some desktops show no tray icons.
   keepRunning?: KeepRunning;
+  // Saved local folders on this device. Forget only removes history, never files. Needs "device".
+  workspaceFolders?: {
+    currentId: string | null;
+    list(): Promise<RecentFolder[]>;
+    forget(id: string): Promise<void>;
+  };
   // Per-device key/value storage for plugin preferences and usage stats (JSON values), the
   // plugin's own: its keys cannot meet another plugin's (stored as `plugin:<plugin id>:<key>`).
   storage: PluginStorage & {
@@ -637,7 +644,7 @@ export type PluginContext = {
 // "account": the hosted account (`services.account`: sign-in, workspaces, hosted operations).
 // "vault": the open folder (`services.vault`: its settings, the local MCP server).
 // "device": the app lock, privacy mode, staying in the tray, system-wide shortcuts and app updates
-//   (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`, `updater`).
+//   (`appLock`, `screenCapture`, `keepRunning`, `shortcuts`, `updater`, `workspaceFolders`).
 // "plugins": turning plugins on and off (`plugins.setEnabled`).
 // "agents": starting coding agents on this device and talking to them (`services.agents`).
 export type PluginPermission = "account" | "vault" | "device" | "plugins" | "agents";

@@ -1170,6 +1170,45 @@ describe("pasting and dropping files", () => {
     expect(await attachmentNames()).toEqual(["image.png"]);
   });
 
+  test("pasted images with the same name keep their own content during overlapping uploads", async () => {
+    await note("Repeated images", "Pictures");
+    await page.keyboard.press("Enter");
+    const pictures = await page.evaluate(() =>
+      [2, 3, 4].map((size) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        const context = canvas.getContext("2d")!;
+        context.fillStyle = size === 2 ? "red" : size === 3 ? "blue" : "green";
+        context.fillRect(0, 0, size, size);
+        return { name: "image.png", type: "image/png", base64: canvas.toDataURL().split(",")[1]! };
+      }),
+    );
+    await transfer("paste", focusedEditor, [pictures[0]!]);
+    const first = activeEditor(page).locator("img[alt='image.png']");
+    await until(() => first.evaluate((img) => (img as HTMLImageElement).naturalWidth === 2));
+    // A second paste can arrive before the previous upload finishes.
+    await Promise.all([
+      transfer("paste", focusedEditor, [pictures[1]!]),
+      transfer("paste", focusedEditor, [pictures[2]!]),
+    ]);
+    await until(() => attachmentNames().then((names) => names.length === 3));
+    expect(await attachmentNames()).toEqual(["image 2.png", "image 3.png", "image.png"]);
+    const widths = () =>
+      activeEditor(page)
+        .locator("img")
+        .evaluateAll((images) =>
+          images.map((img) => (img as HTMLImageElement).naturalWidth).sort(),
+        );
+    await until(async () => JSON.stringify(await widths()) === "[2,3,4]");
+    expect(await first.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(2);
+    expect(await widths()).toEqual([2, 3, 4]);
+    await untilSaved(page, "Repeated images", "image 3.png");
+    await page.reload();
+    await activeEditor(page).waitFor();
+    await until(async () => JSON.stringify(await widths()) === "[2,3,4]");
+    expect(await widths()).toEqual([2, 3, 4]);
+  });
+
   test("files dropped on a page land between the blocks under the pointer", async () => {
     await note("Dropped", "alpha", "beta", "gamma");
     const handled = await transfer(

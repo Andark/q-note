@@ -84,7 +84,10 @@ export type FolderRef = {
   readonly path?: string;
 };
 
-export type RecentFolder = FolderRef & { readonly openedAt: number };
+export type RecentFolder = FolderRef & {
+  readonly openedAt: number;
+  readonly status?: "available" | "missing" | "unavailable";
+};
 
 // The workspace a window is bound to. Chosen when the window opens and never changed afterwards:
 // switching folder or account opens a different window, so signing in or out can never silently swap
