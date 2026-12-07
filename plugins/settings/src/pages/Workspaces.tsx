@@ -42,30 +42,29 @@ export function WorkspacesPage() {
     };
   }, [api]);
   if (!api) return null;
-  async function refresh() {
+  function refresh() {
     setBusy(true);
     setError(null);
-    try {
-      setFolders(await api!.list());
-      setMessage("Workspace status updated.");
-    } catch {
-      setError("Could not refresh workspaces. Try again.");
-    } finally {
-      setBusy(false);
-    }
+    return api!
+      .list()
+      .then((list) => {
+        setFolders(list);
+        setMessage("Workspace status updated.");
+      })
+      .catch(() => setError("Could not refresh workspaces. Try again."))
+      .finally(() => setBusy(false));
   }
-  async function forget(folder: Folder) {
+  function forget(folder: Folder) {
     setBusy(true);
     setError(null);
-    try {
-      await api!.forget(folder.id);
-      setFolders((list) => list.filter((entry) => entry.id !== folder.id));
-      setMessage(`${folder.name} removed from the list. Files were kept.`);
-    } catch {
-      setError(`Could not remove ${folder.name} from the list. Try again.`);
-    } finally {
-      setBusy(false);
-    }
+    return api!
+      .forget(folder.id)
+      .then(() => {
+        setFolders((list) => list.filter((entry) => entry.id !== folder.id));
+        setMessage(`${folder.name} removed from the list. Files were kept.`);
+      })
+      .catch(() => setError(`Could not remove ${folder.name} from the list. Try again.`))
+      .finally(() => setBusy(false));
   }
   return (
     <SettingsSection

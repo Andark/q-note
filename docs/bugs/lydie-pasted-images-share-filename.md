@@ -1,6 +1,6 @@
 # Bug report: pasting a new image changes earlier images with the same filename
 
-Status: report and high-level fix proposal posted as [Lydie issue #128](https://github.com/lydiehq/lydie/issues/128) through Ardia on 2026-12-06. The source patch remains local and was not published.
+Status: [Lydie issue #128](https://github.com/lydiehq/lydie/issues/128) was fixed upstream by [PR #131](https://github.com/lydiehq/lydie/pull/131), commit `f20ade70`. Q.Note now uses that upstream implementation, retaining its distinct-image/overlapping-paste browser regression. The patch below records our original proposal; it is not the current implementation.
 
 ## Summary
 
@@ -86,7 +86,7 @@ upload code and pass with the fix.
   as well (using its full Chrome executable in headless mode).
 - Slash-menu unit tests, slash-menu/web type-checks and package dependency boundaries passed.
 
-The accompanying `lydie-pasted-images-fix.patch` contains only the fix and its browser regression;
+The accompanying `lydie-pasted-images-fix.patch` is a historical snapshot of our original fix and its browser regression;
 it excludes Q.Note branding and unrelated local changes.
 
 ## Desktop validation and installation status

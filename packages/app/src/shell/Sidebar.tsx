@@ -19,12 +19,7 @@ import {
 import type { ReactNode } from "react";
 
 import { useHostInternal } from "./context.ts";
-import {
-  dragStyle,
-  TOP_ROW_HEIGHT,
-  topRowPad,
-  useTitleBarInset,
-} from "./title-bar.ts";
+import { dragStyle, TOP_ROW_HEIGHT, topRowPad, useTitleBarInset } from "./title-bar.ts";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
 
 type Props = {
@@ -66,10 +61,7 @@ function ActionRow({
 
 // Shown until dismissed, once per device.
 function BetaNotice() {
-  const [dismissed, setDismissed] = useDeviceSetting(
-    "shell.betaNoticeDismissed",
-    false,
-  );
+  const [dismissed, setDismissed] = useDeviceSetting("shell.betaNoticeDismissed", false);
   if (dismissed) return null;
   return (
     <div className="mb-2 flex shrink-0 flex-col">
@@ -78,8 +70,7 @@ function BetaNotice() {
         onDismiss={() => setDismissed(true)}
         testId="beta-notice"
       >
-        It is under active development, so expect rough edges and frequent
-        changes.
+        It is under active development, so expect rough edges and frequent changes.
       </SidebarNotice>
     </div>
   );
@@ -87,9 +78,7 @@ function BetaNotice() {
 
 // Sections that are each a single row (Trash, Playground) stand together without the gap
 // between sections, as Home does with Search and New document.
-function groupRows<T extends { title?: string; fill?: boolean }>(
-  sections: T[],
-): T[][] {
+function groupRows<T extends { title?: string; fill?: boolean }>(sections: T[]): T[][] {
   const groups: T[][] = [];
   for (const section of sections) {
     const row = !section.title && !section.fill;
@@ -114,26 +103,18 @@ export function Sidebar({ footer }: Props) {
   const newKeys = useShortcut("core.newDocument");
   // Search and New document are rows of their own. They follow a leading section that is
   // itself a row (Home), as one group with it; without one they lead the column.
-  const lead =
-    sections[0] && !sections[0].title && !sections[0].fill ? sections[0] : null;
+  const lead = sections[0] && !sections[0].title && !sections[0].fill ? sections[0] : null;
   const actions = (
     <div className="flex shrink-0 flex-col">
       <ActionRow
         label="Search"
-        icon={
-          <Search2Regular
-            aria-hidden
-            className="size-4 shrink-0 text-gray-500"
-          />
-        }
+        icon={<Search2Regular aria-hidden className="size-4 shrink-0 text-gray-500" />}
         hotkeys={searchKeys}
         onPress={() => void host.app.runCommand("core.palette")}
       />
       <ActionRow
         label="New document"
-        icon={
-          <AddRegular aria-hidden className="size-4 shrink-0 text-gray-500" />
-        }
+        icon={<AddRegular aria-hidden className="size-4 shrink-0 text-gray-500" />}
         hotkeys={newKeys}
         onPress={() => void host.app.runCommand("core.newDocument")}
       />
@@ -159,9 +140,7 @@ export function Sidebar({ footer }: Props) {
     >
       {section.title && (
         <div className="flex items-center gap-px pr-3 pb-1 pl-4">
-          <h2 className={`grow ${sidebarSectionTitleClass}`}>
-            {section.title}
-          </h2>
+          <h2 className={`grow ${sidebarSectionTitleClass}`}>{section.title}</h2>
           {/* The tree rows' hover actions, at the same size. */}
           {section.actions?.map((action) => (
             <Button
@@ -179,11 +158,7 @@ export function Sidebar({ footer }: Props) {
         </div>
       )}
       <div data-section-body className="contents">
-        <ContributionBoundary
-          pluginId={section.pluginId}
-          label="Sidebar"
-          compact
-        >
+        <ContributionBoundary pluginId={section.pluginId} label="Sidebar" compact>
           <section.component />
         </ContributionBoundary>
       </div>
@@ -191,11 +166,7 @@ export function Sidebar({ footer }: Props) {
   );
 
   return (
-    <nav
-      aria-label="Sidebar"
-      className="flex h-full min-h-0 flex-col"
-      data-testid="sidebar"
-    >
+    <nav aria-label="Sidebar" className="flex h-full min-h-0 flex-col" data-testid="sidebar">
       {/* As in Linear: a drawn title bar gets a row of its own for the window buttons; without
           one (web, native frame) the workspace row is level with the tab row. The sidebar's
           toggle starts the tab row (`TabBar` in LayoutView.tsx), open or collapsed. Peeking, the
@@ -227,14 +198,13 @@ export function Sidebar({ footer }: Props) {
           }
         >
           {status.rejected.length} change
-          {status.rejected.length === 1 ? " was" : "s were"} refused by the
-          server: {status.rejected[0]!.reason.message}
+          {status.rejected.length === 1 ? " was" : "s were"} refused by the server:{" "}
+          {status.rejected[0]!.reason.message}
         </StatusBanner>
       )}
       {!host.backend.info.persistent && !host.backend.info.ephemeral && (
         <StatusBanner kind="warning" variant="card" className="mx-2">
-          This browser is not keeping your notes: they are lost when the tab
-          closes.
+          This browser is not keeping your notes: they are lost when the tab closes.
         </StatusBanner>
       )}
       <div className="flex min-h-0 grow flex-col gap-3 overflow-hidden py-2">
@@ -242,18 +212,14 @@ export function Sidebar({ footer }: Props) {
           {lead && renderSection(lead)}
           {actions}
         </div>
-        {groupRows(sections.filter((section) => section !== lead)).map(
-          (group) =>
-            group.length === 1 ? (
-              renderSection(group[0]!)
-            ) : (
-              <div
-                key={`${group[0]!.pluginId}:${group[0]!.id}`}
-                className="flex shrink-0 flex-col"
-              >
-                {group.map(renderSection)}
-              </div>
-            ),
+        {groupRows(sections.filter((section) => section !== lead)).map((group) =>
+          group.length === 1 ? (
+            renderSection(group[0]!)
+          ) : (
+            <div key={`${group[0]!.pluginId}:${group[0]!.id}`} className="flex shrink-0 flex-col">
+              {group.map(renderSection)}
+            </div>
+          ),
         )}
       </div>
       <BetaNotice />
@@ -263,9 +229,7 @@ export function Sidebar({ footer }: Props) {
             label in a tooltip). Wraps rather than squeezing: on a narrow sidebar the right-hand
             status items take a line of their own, still on the right. */}
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-          {statusItems
-            .filter((item) => item.align === "left")
-            .map(renderStatus)}
+          {statusItems.filter((item) => item.align === "left").map(renderStatus)}
           {!statusItems.some((item) => item.replacesSyncIndicator) && (
             <SyncIndicator
               compact
@@ -276,9 +240,7 @@ export function Sidebar({ footer }: Props) {
             />
           )}
           <div className="ml-auto flex items-center gap-2">
-            {statusItems
-              .filter((item) => item.align !== "left")
-              .map(renderStatus)}
+            {statusItems.filter((item) => item.align !== "left").map(renderStatus)}
           </div>
         </div>
       </div>

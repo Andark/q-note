@@ -185,11 +185,48 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
 - **Row values:** frontmatter ⇄ `properties` through `fromFileValue`/`toFileValue` for relation and
   files properties (`"[[Path/Title]]"` ⇄ ids; unresolved links stay as written). Other types are the
   frontmatter values as they are (option names, numbers, dates, lists). After a rescan that adds
-  or moves documents, `resolveRowLinks` resolves values that are still links (`doc.setProperties`
-  as the bridge), so a row read before its target existed catches up. Which rows hold such
-  values, and the file name each waits for, is kept from every operation's events (`rowLinks`,
-  built from the rows the first time; dropped on `database.changed`), so only rows naming an
-  arrived document are read. Bare titles resolve through an index of entries by file name.
+  or moves documents, and after Lydie creates or moves one, `resolveRowLinks` resolves values that
+  are still links (`doc.setProperties` as the bridge), so a row read before its target existed
+  catches up (Obsidian's rule: a link to nothing resolves once a note of that name appears). Which
+  rows hold such values, and the file name each waits for, is kept from every operation's events
+  (`rowLinks`, built from the rows the first time; dropped on `database.changed`), so only rows
+  naming an arrived document are read. Bare titles resolve through an index of entries by file name.
+- **Ids are the truth, paths a rendering of them** (lydiehq/lydie#123). Whenever documents move
+  (rename, move, a folder or collection with them, restore from the trash, a move by another
+  program or while closed), `relinkRows` writes the relation and file values of every row that
+  points at them (moved rows too) from the ids: only frontmatter, nothing when the text is the
+  same. On a move in Lydie this runs before body links are rewritten (`rewriteLinksTo`), whose
+  read-back would otherwise take a stale path for the value. Reading back a file the bridge wrote
+  (`landed`, `applyContent(…, own)`) never replaces ids: a value the file holds as rendered from
+  them, or with links to nothing in their place (another program's stale edit merged into the
+  write), keeps the ids and the file is written again (`staleLinks`). Files edited elsewhere are
+  read as written. Tests: `relations.test.ts`.
+- **Two-way relations** (lydiehq/lydie#124): both ends of a pair agree in the database and in
+  both files, whatever wrote the value. The rule is the runtime's ("Two-way relations" in
+  @lydie/runtime's AGENTS.md); the bridge only feeds it what files say and writes the files it
+  changed:
+  - Files edited elsewhere are applied with `doc.setProperties` and `doc.create`, which carry a
+    row's change to the other end. The bridge writes no file for its own operations, so the rows
+    they changed (`synced`, from its own `doc.propertiesChanged` events, less the rows whose file
+    was just applied) are written at the end of the rescan, the write batch or the index
+    (`flushSynced`).
+  - When one rescan applies several rows whose two-way values changed (`relationEdits`), a link
+    either of them lists is put back afterwards (`unionEdits`), so the result does not depend on
+    the order the files were read in: an edge follows the file that changed it, and when both ends
+    were edited, a link either still lists stays.
+  - Open and rebuild (`reconcilePairs`, after `indexDatabases`): one read of each paired
+    database's rows, `reconcileTwoWay` with `changed` = rows read from files whose two-way values
+    differ from what the database held, then one `database.setValues { exact }` per database with
+    the rows that change. So an edit made while closed drives the other end, a rebuild is a union,
+    and pairs an older version left one-sided are repaired on the next open.
+  - Writing a row keeps the links its file has where they still name the same documents by
+    Obsidian's reading (`fileProperties` with the file's frontmatter): a value that agrees is not
+    rewritten (`Project: "[[Project X]]"` stays a scalar with a bare title), and a link added to a
+    list leaves the other items as written. Stale paths are written anew from the ids.
+  - Reading a relation value, a link's name prefers a page of the relation's database
+    (`idForValue`), as the runtime does when a relation adopts values rows already hold.
+  - A file deleted elsewhere is purged; the other end keeps its link (as Obsidian keeps a link to a
+    deleted note, and as purging through the API does). Tests: `two-way.test.ts`.
 - **Relation targets:** a .base file names a relation's target database by id. A database folder
   can have another document id here than in the file: it was indexed while another Lydie process
   was still writing the folder, or the folder was copied without `.lydie/`. When the id names no
@@ -245,7 +282,9 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   `<name>.conflict-<UTC time>.md` (indexed as a new document), and flags the document with
   `store.conflicts.set({ kind: "file", details: FileConflict })`.
 - **Rename/move** rewrites links in other files (and relative links in the moved file) with
-  `rewriteLinks`, touching only link bytes.
+  `rewriteLinks`, touching only link bytes, after rows' relation values were written from their
+  ids (see "Databases"). Body links are not rewritten after a move by another program (as in
+  Obsidian); relation values are.
 
 ## Open documents (S2)
 
@@ -303,6 +342,8 @@ watcher) and checks that every edit is on disk and that database and folder agre
 
 - Frontmatter links and relation values are indexed as links with `sourceProperty` (LYD-201;
   `INDEX_VERSION` "b3"). A relation keeps its target while that document is in the trash.
+- Rows in the trash are not relinked when their targets move; restoring one writes its values
+  again. A rebuild (database deleted) can only read relation paths as the files have them.
 - A trashed database comes back from a rebuild as a database (`indexTrashedDatabases`, LYD-214).
 - The bridge no longer trims the upload queue: local stores keep none (LYD-169).
 - A first index parses Markdown on up to 4 threads, but the database writes stay in one: the full
