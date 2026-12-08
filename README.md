@@ -17,6 +17,8 @@ The Apple silicon app is built at `apps/desktop/dist/mac-arm64/Q.Note.app`. It u
 feed can be explicitly configured with `LYDIE_UPDATE_REPO` or `LYDIE_UPDATE_URL`. Internal
 `@lydie/*` package names and file formats are retained to ease upstream merges.
 
+See [Q.Note differences and upstream sync](docs/q-note-upstream.md) for what we preserve and how we merge updates.
+
 The original project introduction follows.
 
 A writing app that works on a folder of Markdown files, or against a hosted workspace. Web and desktop
