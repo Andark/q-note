@@ -293,6 +293,35 @@ describe("navigation", () => {
     );
   });
 
+  test("search results are picked with the arrow keys", async () => {
+    await createDoc(page, "Soup", "Tomato soup with basil");
+    await untilSaved(page, "Soup", "basil");
+    await createDoc(page, "Salad", "Mozzarella and basil");
+    await untilSaved(page, "Salad", "basil");
+    await blur();
+    await page.keyboard.press(`${MOD}+Shift+f`);
+    const field = page.getByRole("searchbox", { name: "Search documents" });
+    await field.waitFor();
+    await field.pressSequentially("basil");
+    const results = page.getByTestId("search-result");
+    await until(async () => (await results.count()) === 2, 5000, "two results");
+    await page.keyboard.press("ArrowDown");
+    const second = results.nth(1);
+    await until(
+      async () => (await second.getAttribute("data-focused")) !== null,
+      5000,
+      "second result highlighted",
+    );
+    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+    const title = (await second.locator("span").first().textContent()) ?? "";
+    await page.keyboard.press("Enter");
+    await until(
+      async () => (await activeTitle(page).inputValue()) === title,
+      5000,
+      "opened the highlighted result",
+    );
+  });
+
   test("sidebar collapses completely and comes back", async () => {
     const sidebarHidden = async () => !(await page.getByTestId("sidebar").isVisible());
     const sidebarWidth = () =>
@@ -405,6 +434,55 @@ describe("block handle", () => {
     await deleteFrom(apple.x + 10, apple.y + apple.height / 2);
     await editor.getByText("Apple", { exact: true }).waitFor({ state: "detached" });
     for (const text of ["Fruit", "Butter"]) await editor.getByText(text, { exact: true }).waitFor();
+  });
+
+  async function hoverLine(text: string) {
+    const box = (await activeEditor(page).getByText(text, { exact: true }).boundingBox())!;
+    await page.mouse.move(5, box.y + box.height / 2);
+    await page.mouse.move(box.x + 10, box.y + box.height / 2, { steps: 8 });
+  }
+
+  const lines = () => activeEditor(page).locator("p").allInnerTexts();
+
+  test("adds a block below with the / menu open from its +, and above with Option", async () => {
+    await createDoc(page, "Adding", "First");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second", { delay: 10 });
+    const plus = page.getByRole("button", { name: "Add block" });
+
+    await hoverLine("First");
+    await plus.click();
+    await page.getByRole("listbox", { name: "Insert block" }).waitFor();
+    expect(await lines()).toEqual(["First", "/", "Second"]);
+    await page.keyboard.press("Escape");
+
+    // Holding the modifier must not hide the handle, as any other key does.
+    await hoverLine("Second");
+    await plus.click({ modifiers: ["Alt"] });
+    await page.getByRole("listbox", { name: "Insert block" }).waitFor();
+    expect(await lines()).toEqual(["First", "/", "/", "Second"]);
+  });
+
+  test("drags every block of a selection from the handle of one of them", async () => {
+    await createDoc(page, "Selection", "One");
+    for (const text of ["Two", "Three", "Four"]) {
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(text, { delay: 10 });
+    }
+    const editor = activeEditor(page);
+    const one = (await editor.getByText("One", { exact: true }).boundingBox())!;
+    await page.mouse.click(one.x + 2, one.y + one.height / 2);
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowRight");
+
+    await hoverLine("Two");
+    const grip = (await page.getByRole("button", { name: "Block options" }).boundingBox())!;
+    const four = (await editor.getByText("Four", { exact: true }).boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(four.x + 200, four.y + four.height - 2, { steps: 12 });
+    await page.mouse.up();
+    await until(async () => (await lines()).join() === "Three,Four,One,Two", 3000, "moved");
   });
 });
 

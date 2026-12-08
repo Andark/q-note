@@ -22,14 +22,14 @@ test("shows paths and statuses, protects current workspace, and removes only the
       {
         id: "/notes",
         name: "QNote",
-        path: "/Users/lucas/Documents/QNote",
+        path: "/Users/me/Documents/QNote",
         openedAt: 2,
         status: "available",
       },
       {
         id: "/old",
         name: "QNotes",
-        path: "/Users/lucas/Documents/QNotes",
+        path: "/Users/me/Documents/QNotes",
         openedAt: 1,
         status: "missing",
       },
@@ -38,7 +38,7 @@ test("shows paths and statuses, protects current workspace, and removes only the
       forgotten.push(id);
     },
   });
-  await screen.findByText("/Users/lucas/Documents/QNotes");
+  await screen.findByText("/Users/me/Documents/QNotes");
   expect(screen.getByText("Current · Available")).toBeTruthy();
   expect(screen.getByText("Missing")).toBeTruthy();
   expect(
@@ -46,9 +46,9 @@ test("shows paths and statuses, protects current workspace, and removes only the
       .disabled,
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Remove QNotes from the list" }));
-  await waitFor(() => expect(screen.queryByText("/Users/lucas/Documents/QNotes")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("/Users/me/Documents/QNotes")).toBeNull());
   expect(forgotten).toEqual(["/old"]);
-  expect(screen.getByText("/Users/lucas/Documents/QNote")).toBeTruthy();
+  expect(screen.getByText("/Users/me/Documents/QNote")).toBeTruthy();
   expect(screen.getByRole("status").textContent).toContain("Files were kept");
 });
 
