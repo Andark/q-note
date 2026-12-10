@@ -9,6 +9,8 @@ Q.Note builds on Lydie. Adopt useful upstream improvements while preserving the 
 | Identity | Project/repository `q-note`; product **Q.Note**; app ID `com.qhouse.q-note`; scheme `q-note://`; macOS profile `~/Library/Application Support/q-note` (`q-note Dev` in development). Changes require an explicit migration decision. | `apps/desktop/electron-builder.config.ts`, `src/main/index.ts` and `src/shared/bootstrap.ts` within that app |
 | Icons | Approved landscape artwork, light/dark variants, macOS rounded tile with transparent padding, and theme-aware Dock icon. Regenerate with `bun --filter=@lydie/desktop run build:icons`. | `apps/desktop/build/branding/`, desktop icon scripts |
 | Workspaces | Saved local folder paths/status, refresh, and file-preserving removal from history and the menu. Active workspace removal is disabled. Keep this feature in Q.Note for now. | `plugins/settings/src/pages/Workspaces.tsx`, plugin API/host, desktop folder handlers, account switcher |
+| SQLite workspaces | Keep SQLite workspaces alongside Markdown folders. The desktop picker creates and reopens them, the workspace menu switches between the two kinds, and Settings → Workspaces lists both. Each SQLite workspace has its own authoritative `workspaces/<workspace-id>/workspace.sqlite` and managed `blobs/` directory in Q.Note’s local app data. Keep the live database outside folders synced by iCloud Drive or other file sync services. | `apps/desktop/src/main/workspace-db.ts`, desktop window and state handling, `apps/web/src/DesktopStart.tsx`, `plugins/settings/src/pages/Workspaces.tsx` |
+| SQLite backup and restore | Settings → Import and export makes a consistent database snapshot and copies its referenced attachment bytes. Restore is available from Settings and the desktop picker. Preserve workspace and document IDs, check attachment hashes, and refuse to overwrite an existing workspace. Markdown export remains available for portable content. | `apps/desktop/src/main/workspace-backup.ts`, `packages/store/src/node.ts`, `plugins/settings/src/pages/ImportExport.tsx` |
 | Agent chats | Opt-in desktop folder chats via `VITE_LYDIE_CHATS=1`; preserve environment/setup instructions. | `apps/web/src/plugins.ts`, `apps/web/.env.example`, `README.md` |
 | Presentation | Q.Note beta/lock-screen labels; tab list bottom margin `-1px`. | `Sidebar.tsx`, `AppLock.tsx`, `LayoutView.tsx` |
 | Updates | Feed disabled by default; configure deliberately through `LYDIE_UPDATE_REPO` or `LYDIE_UPDATE_URL`. | Desktop builder config |
@@ -70,9 +72,10 @@ measure history, not quality. GitHub compares remote branches, so local merges a
    ```
 
    Use the required Bun toolchain; lint currently needs a suitable canary. Record blocked checks.
-   Run relevant browser/desktop regressions and check affected Q.Note differences with isolated
-   data. Back up real notes before trying storage/file-bridge changes. Build success does not prove
-   real hosted sign-in works.
+   Run the workspace regressions below before fast-forwarding `main`. Run other browser and
+   desktop regressions for the features affected by the merge. Use isolated profiles and temporary
+   workspaces. Back up real notes before trying storage or file-bridge changes against them.
+   Build success does not prove real hosted sign-in works.
 
 4. Review/stage tested follow-ups and finish:
 
@@ -86,3 +89,30 @@ measure history, not quality. GitHub compares remote branches, so local merges a
 
    Push with `git push origin main` when requested. Installation and upstream submissions are
    separate requested actions. Report the merged revision, validation results, and install/push status.
+
+## Workspace regression tests after an upstream merge
+
+Run the focused storage and Settings tests from the repository root:
+
+```bash
+(cd apps/desktop && bun test src/main/workspace-db.test.ts src/main/workspace-backup.test.ts src/main/state-store.test.ts)
+(cd plugins/settings && bun test src/pages/Workspaces.test.tsx)
+```
+
+These check note and image persistence after reopening, restoration of parent and child notes,
+icon and cover properties, and the exact bytes of the cover and inline image. They also check
+that restore rejects an existing workspace or a damaged attachment, and that Settings lists
+SQLite workspaces alongside folders.
+
+Build the desktop test app and run the focused Electron suite:
+
+```bash
+bun --filter=@lydie/web run build:e2e:desktop &&
+bun --filter=@lydie/desktop run build:shell &&
+(cd apps/desktop && bun test --timeout 60000 ./e2e/restore.e2e.ts)
+```
+
+The Electron suite checks creation from the picker, reopening from Recent and after quitting,
+switching from a Markdown folder to SQLite, and backup and restore through Settings. It also checks
+reopening Markdown folders and reporting a missing one. The suite skips if the test web build is
+missing, so verify that the tests actually ran.
