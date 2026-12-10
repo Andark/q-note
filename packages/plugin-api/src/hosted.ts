@@ -59,7 +59,7 @@ export type LocalWorkspaceSummary = {
   id: string;
   name: string;
   // "browser": the database in this browser; "folder": a folder of Markdown files (desktop).
-  kind: "browser" | "folder";
+  kind: "browser" | "folder" | "database";
   path?: string;
   // This window shows it.
   current: boolean;

@@ -599,6 +599,22 @@ export function createHost(options: HostOptions): Host {
           workspaceFolders: {
             currentId: platform.scope.kind === "local" ? (platform.scope.folder?.id ?? null) : null,
             list: () => platform.folders.recent(),
+            ...(platform.databaseWorkspaces
+              ? {
+                  databaseWorkspaces: {
+                    currentId:
+                      platform.scope.kind === "database" ? platform.scope.workspace.id : null,
+                    list: () => platform.databaseWorkspaces!.list(),
+                    backup: () => platform.databaseWorkspaces!.backup(),
+                    async restore() {
+                      const workspace = await platform.databaseWorkspaces!.restore();
+                      if (!workspace) return false;
+                      await platform.windows.open({ scope: { kind: "database", workspace } });
+                      return true;
+                    },
+                  },
+                }
+              : {}),
             forget: (id: string) => platform.folders.forget(id),
           },
         }

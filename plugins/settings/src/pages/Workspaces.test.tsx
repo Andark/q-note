@@ -18,6 +18,10 @@ test("shows paths and statuses, protects current workspace, and removes only the
   const forgotten: string[] = [];
   show({
     currentId: "/notes",
+    databaseWorkspaces: {
+      currentId: null,
+      list: async () => [{ id: "journal", name: "Photo journal" }],
+    },
     list: async () => [
       {
         id: "/notes",
@@ -39,6 +43,9 @@ test("shows paths and statuses, protects current workspace, and removes only the
     },
   });
   await screen.findByText("/Users/me/Documents/QNotes");
+  expect(screen.getByText("Photo journal")).toBeTruthy();
+  expect(screen.getByText("SQLite workspace")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove Photo journal from the list" })).toBeNull();
   expect(screen.getByText("Current · Available")).toBeTruthy();
   expect(screen.getByText("Missing")).toBeTruthy();
   expect(

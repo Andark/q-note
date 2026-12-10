@@ -4,6 +4,7 @@ declare module "better-sqlite3" {
   class Database {
     constructor(path: string, options?: { readonly?: boolean; fileMustExist?: boolean });
     prepare(sql: string): Statement;
+    backup(destination: string): Promise<unknown>;
     close(): void;
   }
   export default Database;

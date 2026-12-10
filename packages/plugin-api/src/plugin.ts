@@ -567,6 +567,12 @@ export type AppApi = {
   workspaceFolders?: {
     currentId: string | null;
     list(): Promise<RecentFolder[]>;
+    databaseWorkspaces?: {
+      currentId: string | null;
+      list(): Promise<{ id: string; name: string }[]>;
+      backup?(): Promise<boolean>;
+      restore?(): Promise<boolean>;
+    };
     forget(id: string): Promise<void>;
   };
   // Per-device key/value storage for plugin preferences and usage stats (JSON values), the

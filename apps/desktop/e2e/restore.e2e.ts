@@ -3,7 +3,7 @@
 // built by the desktop `test:e2e` script.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -83,6 +83,111 @@ describe.skipIf(!existsSync(join(webDist, "index.html")))("reopening the last wo
     await recent.waitFor({ state: "detached" });
     await quit();
   });
+
+  it("creates a SQLite workspace from the picker and restores it after quitting", async () => {
+    const page = await launch(["--new-window"]);
+    await page.getByRole("button", { name: "New SQLite workspace…" }).click();
+    const dialog = page.getByRole("dialog", { name: "New SQLite workspace" });
+    await dialog.getByRole("textbox", { name: "Workspace name" }).fill("Photo journal");
+    const opened = app!.waitForEvent("window");
+    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    const workspace = await opened;
+    await workspace.getByTestId("app-shell").waitFor();
+    const scope = await scopeOf(workspace);
+    expect(scope).toMatchObject({ kind: "database", workspace: { name: "Photo journal" } });
+    await quit();
+
+    const restored = await launch();
+    await restored.getByTestId("app-shell").waitFor();
+    expect(await scopeOf(restored)).toEqual(scope);
+    await quit();
+
+    const picker = await launch(["--new-window"]);
+    const reopened = app!.waitForEvent("window");
+    await picker
+      .getByTestId("recent-workspaces")
+      .getByRole("button", { name: /^Photo journal/ })
+      .click();
+    const reopenedPage = await reopened;
+    await reopenedPage.getByTestId("app-shell").waitFor();
+    expect(await scopeOf(reopenedPage)).toEqual(scope);
+    await quit();
+
+    const markdown = join(base, "Markdown journal");
+    await mkdir(markdown);
+    await writeFile(join(markdown, "Note.md"), "Hello.\n");
+    const folderPage = await launch([`--open-folder=${markdown}`]);
+    await folderPage.getByRole("button", { name: "Workspace: Markdown journal" }).click();
+    const menu = folderPage.getByTestId("workspace-list");
+    await menu.getByTestId("workspace-folder").filter({ hasText: "Markdown journal" }).waitFor();
+    const switched = app!.waitForEvent("window");
+    await menu.getByTestId("workspace-database").filter({ hasText: "Photo journal" }).click();
+    const switchedPage = await switched;
+    await switchedPage.getByTestId("app-shell").waitFor();
+    expect(await scopeOf(switchedPage)).toEqual(scope);
+    await quit();
+  }, 60_000);
+
+  it("backs up and restores a SQLite workspace through Settings", async () => {
+    const backups = join(base, "backups");
+    await mkdir(backups);
+    const openSettings = async (page: Page) => {
+      await page.evaluate(() => (window as any).__lydie.host.app.runCommand("core.openSettings"));
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      await settings.getByRole("button", { name: "Import and export", exact: true }).click();
+      return settings;
+    };
+    const selectDirectory = (directory: string) =>
+      app!.evaluate(({ dialog }, filePath) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+      }, directory);
+
+    const sourceEnv = env;
+    try {
+      env = { ...env, LYDIE_USER_DATA: join(base, "backup-source") };
+      const picker = await launch(["--new-window"]);
+      await picker.getByRole("button", { name: "New SQLite workspace…" }).click();
+      const create = picker.getByRole("dialog", { name: "New SQLite workspace" });
+      await create.getByRole("textbox", { name: "Workspace name" }).fill("Backup journal");
+      const created = app!.waitForEvent("window");
+      await create.getByRole("button", { name: "Create workspace" }).click();
+      const source = await created;
+      await source.getByTestId("app-shell").waitFor();
+      const scope = await scopeOf(source);
+      await selectDirectory(backups);
+      await (
+        await openSettings(source)
+      )
+        .getByRole("button", { name: "Back up", exact: true })
+        .click();
+      const snapshots = await poll(
+        () => readdir(backups),
+        (files) => files.some((file) => file.startsWith("Q.Note backup ")),
+      );
+      const snapshot = snapshots.find((file) => file.startsWith("Q.Note backup "));
+      expect(snapshot).toBeDefined();
+      await quit();
+
+      env = { ...sourceEnv, LYDIE_USER_DATA: join(base, "backup-target") };
+      const markdown = join(base, "Restore test folder");
+      await mkdir(markdown);
+      const target = await launch([`--open-folder=${markdown}`]);
+      await target.getByTestId("app-shell").waitFor();
+      await selectDirectory(join(backups, snapshot!));
+      const opened = app!.waitForEvent("window");
+      await (
+        await openSettings(target)
+      )
+        .getByRole("button", { name: "Restore", exact: true })
+        .click();
+      const restored = await opened;
+      await restored.getByTestId("app-shell").waitFor();
+      expect(await scopeOf(restored)).toEqual(scope);
+    } finally {
+      await quit();
+      env = sourceEnv;
+    }
+  }, 60_000);
 
   it("switches to another recent folder from the workspace menu, in place", async () => {
     const [one, two] = [join(base, "One"), join(base, "Two")];

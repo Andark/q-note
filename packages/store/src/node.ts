@@ -58,6 +58,36 @@ export function readSchemaVersion(path: string): number {
   }
 }
 
+// SQLite's online backup API includes committed data still held in the write-ahead log.
+export async function backupNodeDatabase(source: string, destination: string): Promise<void> {
+  const db = new Database(source, { readonly: true, fileMustExist: true });
+  try {
+    await db.backup(destination);
+  } finally {
+    db.close();
+  }
+}
+
+export function checkLocalDatabaseBackup(path: string): void {
+  const db = new Database(path, { readonly: true, fileMustExist: true });
+  try {
+    const check = db.prepare("PRAGMA quick_check(1)").get() as { quick_check?: string };
+    if (check.quick_check !== "ok") throw new Error("The backup database is damaged");
+    const local = db
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ps_data_local__documents'",
+      )
+      .get();
+    const version = readSchemaVersion(path);
+    if (!local || !Number.isInteger(version) || version < 1) {
+      throw new Error("This is not a Q.Note SQLite workspace backup");
+    }
+    assertOpenable(version);
+  } finally {
+    db.close();
+  }
+}
+
 export async function openNodeStore(options: NodeStoreOptions): Promise<Store> {
   const path = resolve(options.path);
   assertOpenable(readSchemaVersion(path));

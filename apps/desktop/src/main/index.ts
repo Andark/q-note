@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -91,7 +92,7 @@ registerAppScheme();
 
 // `restoring`: the folder is the last workspace, not one the user asked for; if it cannot be opened,
 // the start screen shows instead of an error.
-type LaunchRequest = LaunchArgs & { restoring?: boolean };
+type LaunchRequest = LaunchArgs & { restoring?: boolean; databaseId?: string };
 
 const isDirectory = (path: string) => {
   try {
@@ -288,6 +289,43 @@ async function start() {
     extractWorker: () => new Worker(extractWorkerPath),
   });
 
+  // One backend and one set of service handlers per open database, shared by its windows.
+  const databases = new Map<
+    string,
+    Promise<{
+      host: Awaited<ReturnType<typeof import("./workspace-db.ts").openSqliteWorkspace>>;
+      handlers: NonNullable<Awaited<ReturnType<HostedManager["backendFor"]>>>;
+    }>
+  >();
+  const databaseFor = (workspace: { id: string; name: string }, create = false) => {
+    const existing = databases.get(workspace.id);
+    if (existing) return existing;
+    const opening = (async () => {
+      const [{ openSqliteWorkspace }, { serveBackend }] = await Promise.all([
+        import("./workspace-db.ts"),
+        import("@lydie/app/backend"),
+      ]);
+      const host = await openSqliteWorkspace({
+        dataDir: app.getPath("userData"),
+        workspaceId: workspace.id,
+        ...(create ? { name: workspace.name } : {}),
+        exports: saveExportDialog(workspace.name),
+      });
+      return { host, handlers: serveBackend(host.backend) };
+    })().catch((error: unknown) => {
+      databases.delete(workspace.id);
+      throw error;
+    });
+    databases.set(workspace.id, opening);
+    return opening;
+  };
+  const openDatabaseWorkspace = async (id: string) => {
+    const workspace = store.databaseWorkspaces().find((item) => item.id === id);
+    if (!workspace) throw new Error("Workspace not found");
+    await databaseFor(workspace);
+    return workspace;
+  };
+
   const updater = createUpdater((state) => windows?.broadcast("updater:state", state));
   const appLock = createAppLock(join(app.getPath("userData"), "app-lock.json"), (state) =>
     windows?.broadcast("app-lock:state", state),
@@ -334,7 +372,13 @@ async function start() {
     const kind: WindowKind = request.diagnostics ? "diagnostics" : "app";
     let scope: WorkspaceScope = { kind: "none" };
     let fs: WorkspaceFs | undefined;
-    if (request.folder) {
+    if (request.databaseId) {
+      try {
+        scope = { kind: "database", workspace: await openDatabaseWorkspace(request.databaseId) };
+      } catch (error) {
+        console.warn("[q-note] could not reopen the database workspace", error);
+      }
+    } else if (request.folder) {
       try {
         const local = await windows!.localScope(resolve(request.folder));
         grantedFolders.add(local.fs.root);
@@ -352,6 +396,8 @@ async function start() {
   // A launch or Dock click without a folder reopens the last workspace.
   const withRestore = async (request: LaunchRequest): Promise<LaunchRequest> => {
     if (request.folder || request.diagnostics || request.newWindow) return request;
+    const last = store.lastWorkspace();
+    if (last?.kind === "database") return { ...request, databaseId: last.id };
     const folder = store.folderToRestore(await hosted.prefersSynced().catch(() => false));
     return folder ? { ...request, folder, restoring: true } : request;
   };
@@ -363,7 +409,9 @@ async function start() {
       .finally(() => (reopening = null)));
   const rememberWorkspace = (context: WindowContext) => {
     if (context.kind !== "app") return;
-    if (context.scope.kind === "local") {
+    if (context.scope.kind === "database") {
+      store.setLastWorkspace({ kind: "database", id: context.scope.workspace.id });
+    } else if (context.scope.kind === "local") {
       store.setLastWorkspace({ kind: "folder", id: context.scope.folder.id });
     } else if (hosted.showsSynced(context.id)) {
       store.setLastWorkspace({ kind: "synced" });
@@ -435,7 +483,11 @@ async function start() {
       // Served from the database while the folder is indexed; writes wait for the index.
       return vaults.acquireServing(context.scope.folder.id, context.id);
     },
-    (caller) => hosted.backendFor(caller.windowId),
+    async (caller) => {
+      const scope = windows?.all().find((context) => context.id === caller.windowId)?.scope;
+      if (scope?.kind === "database") return (await databaseFor(scope.workspace)).handlers;
+      return hosted.backendFor(caller.windowId);
+    },
   );
   registerAgentsService(
     services,
@@ -525,6 +577,14 @@ async function start() {
     updater,
     services,
     grantedFolders,
+    openDatabaseWorkspace,
+    async createDatabaseWorkspace(name) {
+      const workspace = { id: randomUUID(), name };
+      await databaseFor(workspace, true);
+      store.addDatabaseWorkspace(workspace);
+      await store.flush();
+      return workspace;
+    },
     takeDeepLinks: () => pendingLinks.splice(0),
     shortcuts,
     keepRunning,
@@ -572,13 +632,15 @@ async function start() {
     event.preventDefault();
     // state.json is written here, after the windows have closed and saved their bounds, and
     // awaited: exiting in the middle of the write would leave it half written.
-    const databases =
-      vaults.busy() || hosted.busy()
-        ? Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() =>
-            console.info("[lydie] databases closed"),
-          )
+    const closingDatabases =
+      vaults.busy() || hosted.busy() || databases.size > 0
+        ? Promise.all([
+            vaults.closeAll(),
+            hosted.closeAll(),
+            ...[...databases.values()].map(async (opening) => (await opening).host.close()),
+          ]).then(() => console.info("[lydie] databases closed"))
         : null;
-    quitting = Promise.allSettled([store.flush(), databases]).finally(() => app.quit());
+    quitting = Promise.allSettled([store.flush(), closingDatabases]).finally(() => app.quit());
   });
 
   const launch = parseArgs(process.argv);

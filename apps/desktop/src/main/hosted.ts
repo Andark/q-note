@@ -361,7 +361,7 @@ export class HostedManager {
     if (known) return known;
     const local: WindowScope = { kind: "local", workspaceId: null };
     let info: WindowScopeInfo;
-    if (platform.kind === "local") {
+    if (platform.kind === "local" || platform.kind === "database") {
       info = { scope: local, wanted: null, apiUrl: this.options.apiUrl };
     } else {
       const choice = await this.scopes.choose(await this.ready, local);

@@ -187,7 +187,7 @@ export const settingsPlugin = definePlugin({
       id: "workspaces",
       title: "Workspaces",
       order: 15,
-      description: "Saved folders on this device, their locations and availability.",
+      description: "SQLite workspaces and Markdown folders saved on this device.",
       keywords: ["folder path", "recent", "missing", "remove workspace"],
       sections: [{ title: "Local workspaces", keywords: ["folder", "status", "remove from list"] }],
       when: (app) => Boolean(app.workspaceFolders),

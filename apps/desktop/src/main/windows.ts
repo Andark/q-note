@@ -83,6 +83,8 @@ function scopeKey(scope: WorkspaceScope): string {
   switch (scope.kind) {
     case "none":
       return "none";
+    case "database":
+      return `database:${scope.workspace.id}`;
     case "local":
       return `local:${scope.folder.id}`;
     case "hosted":
@@ -282,7 +284,12 @@ export class WindowManager {
       // The app shell's gray-100 in each theme (packages/ui/src/styles/dark.css); the renderer applies
       // the saved theme before its first paint.
       backgroundColor: nativeTheme.shouldUseDarkColors ? "#121212" : "#faf9f6",
-      title: scope.kind === "local" ? scope.folder.name : "Q.Note",
+      title:
+        scope.kind === "database"
+          ? scope.workspace.name
+          : scope.kind === "local"
+            ? scope.folder.name
+            : "Q.Note",
       ...(isMac ? { titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHTS } : {}),
       ...(overlay ? { titleBarStyle: "hidden", titleBarOverlay: overlayStyle() } : {}),
       webPreferences: {

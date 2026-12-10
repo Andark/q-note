@@ -1,6 +1,7 @@
 import { isAccelerator } from "@lydie/platform";
 import type {
   AppLockState,
+  DatabaseWorkspaceRef,
   DownloadProgress,
   DownloadResult,
   FileChange,
@@ -103,8 +104,11 @@ const folderRef = z
   .object({ id: z.string().max(4096), name: z.string().max(1024), path: path.optional() })
   .strict();
 
+const databaseWorkspaceRef = z.object({ id: z.uuid(), name: z.string().min(1).max(255) }).strict();
+
 export const scopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
+  z.object({ kind: z.literal("database"), workspace: databaseWorkspaceRef }).strict(),
   z.object({ kind: z.literal("local"), folder: folderRef }).strict(),
   z
     .object({
@@ -144,6 +148,12 @@ const subscriptionId = z
   .regex(/^[\w-]+$/);
 
 export const invokeContract = {
+  "database-workspaces:backup": channel<boolean>()(none),
+  "database-workspaces:restore": channel<DatabaseWorkspaceRef | null>()(none),
+  "database-workspaces:list": channel<DatabaseWorkspaceRef[]>()(none),
+  "database-workspaces:create": channel<DatabaseWorkspaceRef>()(
+    z.object({ name: z.string().trim().min(1).max(255) }).strict(),
+  ),
   "folders:pick": channel<FolderRef | null>()(
     z.object({ title: z.string().max(200).optional() }).strict(),
   ),

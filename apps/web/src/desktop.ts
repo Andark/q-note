@@ -115,7 +115,10 @@ const WEB_URL =
 // The recently opened folders, this window's first if it has one.
 async function recentFolders(platform: Platform): Promise<LocalWorkspaceSummary[]> {
   const current = platform.scope.kind === "local" ? platform.scope.folder : null;
-  const recent = await platform.folders.recent().catch(() => []);
+  const [recent, databases] = await Promise.all([
+    platform.folders.recent().catch(() => []),
+    platform.databaseWorkspaces?.list().catch(() => []) ?? [],
+  ]);
   const list: LocalWorkspaceSummary[] = recent.map((f) => ({
     id: f.id,
     name: f.name,
@@ -132,7 +135,15 @@ async function recentFolders(platform: Platform): Promise<LocalWorkspaceSummary[
       current: true,
     });
   }
-  return list;
+  const databaseId = platform.scope.kind === "database" ? platform.scope.workspace.id : null;
+  return [
+    ...databases.map((workspace): LocalWorkspaceSummary => ({
+      ...workspace,
+      kind: "database",
+      current: workspace.id === databaseId,
+    })),
+    ...list,
+  ];
 }
 
 // Shows a folder in place of this window (the scope of a window never changes).
@@ -169,7 +180,7 @@ export async function desktopAccount(
   const openScope = async (scope: WorkspaceScope) => {
     // A folder window cannot reload into a hosted workspace: a new window shows it, and this one
     // closes.
-    if (folder && scope.kind === "hosted") {
+    if ((folder || platform.scope.kind === "database") && scope.kind === "hosted") {
       await client.request("openHostedWindow", { workspaceId: scope.workspaceId });
       platform.windows.close();
       return;
@@ -222,6 +233,13 @@ export async function desktopAccount(
     async openLocalWorkspace(id) {
       const target = folders.find((f) => f.id === id);
       if (!target || target.current) return;
+      if (target.kind === "database") {
+        await platform.windows.open({
+          scope: { kind: "database", workspace: { id: target.id, name: target.name } },
+          replace: true,
+        });
+        return;
+      }
       await replaceWithFolder(platform, {
         id: target.id,
         name: target.name,

@@ -198,6 +198,12 @@ const platform: Platform = {
   app: bootstrap.app,
   scope: bootstrap.scope,
   files,
+  databaseWorkspaces: {
+    backup: () => invoke("database-workspaces:backup"),
+    restore: () => invoke("database-workspaces:restore"),
+    list: () => invoke("database-workspaces:list"),
+    create: (name) => invoke("database-workspaces:create", { name }),
+  },
   folders: {
     pick: (options) => invoke("folders:pick", { title: options?.title }),
     recent: () => invoke("folders:recent"),

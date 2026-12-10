@@ -158,7 +158,13 @@ export function WorkspaceSection({ close }: { close: () => void }) {
         <Row
           key={w.id}
           current={w.current}
-          hint={w.kind === "browser" ? "This browser" : folderHint(w.path)}
+          hint={
+            w.kind === "database"
+              ? "SQLite workspace"
+              : w.kind === "browser"
+                ? "This browser"
+                : folderHint(w.path)
+          }
           onPress={() => (w.current ? close() : run(() => api.openLocalWorkspace(w.id)))}
           testId={`workspace-${w.kind}`}
           title={w.path}

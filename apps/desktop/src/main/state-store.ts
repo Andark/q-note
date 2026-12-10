@@ -17,6 +17,7 @@ const boundsSchema = z.object({
 });
 
 const stateSchema = z.object({
+  databaseWorkspaces: z.array(z.object({ id: z.uuid(), name: z.string() })).catch([]),
   recentFolders: z
     .array(
       z.object({
@@ -32,6 +33,7 @@ const stateSchema = z.object({
   lastWorkspace: z
     .discriminatedUnion("kind", [
       z.object({ kind: z.literal("folder"), id: z.string() }),
+      z.object({ kind: z.literal("database"), id: z.uuid() }),
       z.object({ kind: z.literal("synced") }),
     ])
     .optional()
@@ -68,7 +70,25 @@ export class StateStore {
     const parsed = stateSchema.safeParse(raw);
     this.state = parsed.success
       ? parsed.data
-      : { recentFolders: [], windowBounds: {}, blockScreenCapture: false, keepRunning: false };
+      : {
+          databaseWorkspaces: [],
+          recentFolders: [],
+          windowBounds: {},
+          blockScreenCapture: false,
+          keepRunning: false,
+        };
+  }
+
+  databaseWorkspaces() {
+    return this.state.databaseWorkspaces.slice();
+  }
+
+  addDatabaseWorkspace(workspace: { id: string; name: string }) {
+    this.state.databaseWorkspaces = [
+      workspace,
+      ...this.state.databaseWorkspaces.filter((item) => item.id !== workspace.id),
+    ];
+    this.save();
   }
 
   recentFolders(): RecentFolder[] {
@@ -103,7 +123,7 @@ export class StateStore {
   // `lastWorkspace` existed, the newest recent folder stands in unless a synced workspace is preferred.
   folderToRestore(prefersSynced: boolean): string | null {
     const last = this.state.lastWorkspace;
-    if (last?.kind === "synced") return null;
+    if (last && last.kind !== "folder") return null;
     if (last) return this.state.recentFolders.some((f) => f.id === last.id) ? last.id : null;
     return prefersSynced ? null : (this.state.recentFolders[0]?.id ?? null);
   }

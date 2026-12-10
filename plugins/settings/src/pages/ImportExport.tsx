@@ -221,10 +221,65 @@ function Importers({ path, navigate }: SettingsPageProps) {
 
 type SettingsPageProps = { path: string | null; navigate: (path: string | null) => void };
 
+function DatabaseBackups({
+  api,
+}: {
+  api: NonNullable<NonNullable<AppApi["workspaceFolders"]>["databaseWorkspaces"]>;
+}) {
+  const app = useApp();
+  const [busy, setBusy] = useState(false);
+  async function run(action: "backup" | "restore") {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (await api[action]?.()) {
+        app.notify({
+          title: action === "backup" ? "Workspace backup saved" : "Workspace restored",
+          kind: "success",
+        });
+      }
+    } catch (error) {
+      app.notify({
+        title: action === "backup" ? "Could not back up workspace" : "Could not restore workspace",
+        description: error instanceof Error ? error.message : String(error),
+        kind: "error",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SettingsCard>
+      {api.currentId && api.backup && (
+        <SettingsRow
+          label="Back up SQLite workspace"
+          description="Save a snapshot of this workspace and its attachments to a folder you choose."
+        >
+          <Button size="sm" isDisabled={busy} onPress={() => void run("backup")}>
+            Back up
+          </Button>
+        </SettingsRow>
+      )}
+      {api.restore && (
+        <SettingsRow
+          label="Restore SQLite workspace"
+          description="Choose a Q.Note backup folder. Existing workspaces are kept."
+        >
+          <Button size="sm" isDisabled={busy} onPress={() => void run("restore")}>
+            Restore
+          </Button>
+        </SettingsRow>
+      )}
+    </SettingsCard>
+  );
+}
+
 export function ImportExportPage({ path, navigate }: SettingsPageProps) {
   const app = useApp();
   const hosted = app.backend.info.mode === "synced" && Boolean(app.services?.account);
   const folder = Boolean(app.services?.vault);
+  const databases = app.workspaceFolders?.databaseWorkspaces;
   return (
     <SettingsSections>
       <Importers path={path} navigate={navigate} />
@@ -236,7 +291,7 @@ export function ImportExportPage({ path, navigate }: SettingsPageProps) {
       <SettingsSection title="Backups">
         {hosted ? (
           <HostedBackups app={app} />
-        ) : (
+        ) : databases?.currentId && databases.backup ? null : (
           <SettingsCard>
             <SettingsCardEmpty>
               {folder
@@ -245,6 +300,7 @@ export function ImportExportPage({ path, navigate }: SettingsPageProps) {
             </SettingsCardEmpty>
           </SettingsCard>
         )}
+        {databases?.restore && <DatabaseBackups api={databases} />}
       </SettingsSection>
     </SettingsSections>
   );

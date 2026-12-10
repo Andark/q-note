@@ -92,8 +92,11 @@ export type RecentFolder = FolderRef & {
 // The workspace a window is bound to. Chosen when the window opens and never changed afterwards:
 // switching folder or account opens a different window, so signing in or out can never silently swap
 // the database under a running UI.
+export type DatabaseWorkspaceRef = { readonly id: string; readonly name: string };
+
 export type WorkspaceScope =
   | { readonly kind: "none" }
+  | { readonly kind: "database"; readonly workspace: DatabaseWorkspaceRef }
   | { readonly kind: "local"; readonly folder: FolderRef }
   | { readonly kind: "hosted"; readonly serverUrl: string; readonly accountId: string };
 
@@ -469,6 +472,12 @@ export type Platform = {
   // The window's local folder; null unless `scope.kind === "local"`.
   readonly files: WorkspaceFiles | null;
   readonly folders: Folders;
+  readonly databaseWorkspaces?: {
+    list(): Promise<DatabaseWorkspaceRef[]>;
+    create(name: string): Promise<DatabaseWorkspaceRef>;
+    backup(): Promise<boolean>;
+    restore(): Promise<DatabaseWorkspaceRef | null>;
+  };
   readonly dialogs: Dialogs;
   readonly windows: Windows;
   readonly menus: Menus;

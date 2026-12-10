@@ -40,6 +40,8 @@ export type HandlerDeps = {
   // Folders the user chose (picker, recent list, command line). A page can only open a window on
   // one of these, so a compromised page cannot bind itself to an arbitrary directory.
   grantedFolders: Set<string>;
+  createDatabaseWorkspace(name: string): Promise<{ id: string; name: string }>;
+  openDatabaseWorkspace(id: string): Promise<{ id: string; name: string }>;
   takeDeepLinks(): string[];
   shortcuts: ShortcutRegistry;
   keepRunning: KeepRunning;
@@ -86,6 +88,36 @@ export function registerHandlers(deps: HandlerDeps) {
     if (!context.fs) throw new PlatformError("no-workspace", "This window has no local folder");
     return context.fs;
   };
+
+  handle("database-workspaces:backup", async (_input, context) => {
+    if (context.scope.kind !== "database") {
+      throw new PlatformError("no-workspace", "Open a SQLite workspace to back it up");
+    }
+    const { filePaths, canceled } = await dialog.showOpenDialog(context.win, {
+      title: "Choose where to save the workspace backup",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    const parent = filePaths[0];
+    if (canceled || !parent) return false;
+    const { backupWorkspace } = await import("./workspace-backup.ts");
+    await backupWorkspace(app.getPath("userData"), context.scope.workspace.id, parent);
+    return true;
+  });
+  handle("database-workspaces:restore", async (_input, context) => {
+    const { filePaths, canceled } = await dialog.showOpenDialog(context.win, {
+      title: "Choose a Q.Note backup folder",
+      properties: ["openDirectory"],
+    });
+    const source = filePaths[0];
+    if (canceled || !source) return null;
+    const { restoreWorkspace } = await import("./workspace-backup.ts");
+    const workspace = await restoreWorkspace(app.getPath("userData"), source);
+    deps.store.addDatabaseWorkspace(workspace);
+    await deps.store.flush();
+    return workspace;
+  });
+  handle("database-workspaces:list", () => deps.store.databaseWorkspaces());
+  handle("database-workspaces:create", ({ name }) => deps.createDatabaseWorkspace(name));
 
   handle("folders:pick", async ({ title }, context) => {
     const result = await dialog.showOpenDialog(context.win, {
@@ -202,7 +234,14 @@ export function registerHandlers(deps: HandlerDeps) {
         throw new PlatformError("permission-denied", "Pick the folder before opening it");
       }
     }
-    const opened = await windows.open(scope, context.kind, route ? { route } : {});
+    const target =
+      scope.kind === "database"
+        ? {
+            kind: "database" as const,
+            workspace: await deps.openDatabaseWorkspace(scope.workspace.id),
+          }
+        : scope;
+    const opened = await windows.open(target, context.kind, route ? { route } : {});
     if (replace && opened !== context) context.win.close();
   });
 

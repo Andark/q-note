@@ -1,7 +1,7 @@
 // The desktop app's window with neither a folder nor a synced workspace: the two ways Lydie works, a
 // folder of Markdown files on this computer and Lydie Cloud.
 import { toPlatformError } from "@lydie/platform";
-import type { FolderRef, RecentFolder } from "@lydie/platform";
+import type { DatabaseWorkspaceRef, FolderRef, RecentFolder } from "@lydie/platform";
 import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import type { AccountWireState } from "@lydie/sync";
 import {
@@ -44,8 +44,10 @@ function useStart(start: NoWorkspaceError) {
   const { client, platform } = start;
   const [state, setState] = useState<AccountWireState | null>(null);
   const [workspaces, setWorkspaces] = useState<HostedWorkspaceSummary[] | null>(null);
+  const [databases, setDatabases] = useState<DatabaseWorkspaceRef[]>([]);
   const [folders, setFolders] = useState<RecentFolder[]>([]);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,6 +56,10 @@ function useStart(start: NoWorkspaceError) {
   }, [client]);
 
   useEffect(() => {
+    void platform.databaseWorkspaces
+      ?.list()
+      .then(setDatabases)
+      .catch(() => {});
     platform.folders
       .recent()
       .then(setFolders)
@@ -83,6 +89,32 @@ function useStart(start: NoWorkspaceError) {
     state,
     user: state?.status === "signed-in" ? state.user : null,
     workspaces: workspaces ?? [],
+    databases,
+    restoring,
+    restoreDatabase: async () => {
+      if (restoring) return;
+      setFolderError(null);
+      setRestoring(true);
+      try {
+        const workspace = await platform.databaseWorkspaces?.restore();
+        if (workspace) {
+          setDatabases((list) => [workspace, ...list.filter((item) => item.id !== workspace.id)]);
+          await platform.windows.open({ scope: { kind: "database", workspace }, replace: true });
+        }
+      } catch (e) {
+        setFolderError(`Could not restore workspace: ${toPlatformError(e).detail}`);
+      } finally {
+        setRestoring(false);
+      }
+    },
+    openDatabase: async (workspace: DatabaseWorkspaceRef) => {
+      setFolderError(null);
+      try {
+        await platform.windows.open({ scope: { kind: "database", workspace }, replace: true });
+      } catch (e) {
+        setFolderError(`Could not open ${workspace.name}: ${toPlatformError(e).detail}`);
+      }
+    },
     folders: folders.slice(0, MAX_RECENT),
     folderError,
     cloudError,
@@ -111,7 +143,8 @@ const CLOUD_TEXT = "Your notes on every device, and a place to write with your t
 export function DesktopStart({ start }: { start: NoWorkspaceError }) {
   const model = useStart(start);
   const [cloudOpen, setCloudOpen] = useState(false);
-  const recent = model.folders.length + model.workspaces.length > 0;
+  const [databaseOpen, setDatabaseOpen] = useState(false);
+  const recent = model.folders.length + model.workspaces.length + model.databases.length > 0;
   return (
     <div
       className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-6 pt-20 pb-12"
@@ -132,7 +165,7 @@ export function DesktopStart({ start }: { start: NoWorkspaceError }) {
             <Heading level={1} className="text-xl font-medium text-gray-900">
               Where do your notes live?
             </Heading>
-            <p className="text-sm text-gray-600">Pick one to start. You can use both.</p>
+            <p className="text-sm text-gray-600">Choose a workspace to get started.</p>
           </div>
         </header>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -153,6 +186,18 @@ export function DesktopStart({ start }: { start: NoWorkspaceError }) {
             onPress={() => setCloudOpen(true)}
           />
         </div>
+        {start.platform.databaseWorkspaces && (
+          <div className="flex flex-wrap gap-2">
+            <Button onPress={() => setDatabaseOpen(true)}>New SQLite workspace…</Button>
+            <Button
+              variant="secondary"
+              isDisabled={model.restoring}
+              onPress={() => void model.restoreDatabase()}
+            >
+              Restore SQLite workspace…
+            </Button>
+          </div>
+        )}
         {model.folderError && <Alert>{model.folderError}</Alert>}
         {recent && (
           <div className="flex flex-col gap-1">
@@ -162,12 +207,24 @@ export function DesktopStart({ start }: { start: NoWorkspaceError }) {
               className="-mx-2 grid gap-x-4 sm:grid-cols-2"
               data-testid="recent-workspaces"
             >
+              {model.databases.map((workspace) => (
+                <WorkspaceRow
+                  key={workspace.id}
+                  icon={<SpaceIcon seed={workspace.name} size={18} />}
+                  name={workspace.name}
+                  detail="SQLite workspace"
+                  onOpen={() => void model.openDatabase(workspace)}
+                />
+              ))}
               <FolderRows model={model} />
               <CloudRows model={model} />
             </ul>
           </div>
         )}
       </div>
+      {databaseOpen && start.platform.databaseWorkspaces && (
+        <NewDatabaseWorkspace model={model} onClose={() => setDatabaseOpen(false)} />
+      )}
       <Modal isOpen={cloudOpen} isDismissable onOpenChange={setCloudOpen} size="sm">
         <Dialog aria-label={CLOUD_TITLE} className="flex flex-col gap-5 p-6">
           <div className="flex flex-col gap-1">
@@ -180,6 +237,61 @@ export function DesktopStart({ start }: { start: NoWorkspaceError }) {
         </Dialog>
       </Modal>
     </div>
+  );
+}
+
+function NewDatabaseWorkspace({ model, onClose }: { model: StartModel; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<DatabaseWorkspaceRef | null>(null);
+  const { platform } = model.start;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !name.trim() || !platform.databaseWorkspaces) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const workspace = created ?? (await platform.databaseWorkspaces.create(name.trim()));
+      setCreated(workspace);
+      await platform.windows.open({ scope: { kind: "database", workspace }, replace: true });
+    } catch (e) {
+      setError(toPlatformError(e).detail);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal isOpen isDismissable={!busy} onOpenChange={(open) => !open && onClose()} size="sm">
+      <Dialog aria-label="New SQLite workspace" className="flex flex-col gap-4 p-6">
+        <Heading slot="title" className="text-base font-medium">
+          New SQLite workspace
+        </Heading>
+        <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
+          <TextField
+            label="Workspace name"
+            name="name"
+            isRequired
+            maxLength={255}
+            autoFocus
+            value={name}
+            onChange={setName}
+            isDisabled={busy || !!created}
+          />
+          {error && <Alert>{error}</Alert>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" isDisabled={busy} onPress={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" isDisabled={busy || !name.trim()}>
+              {created ? "Open workspace" : "Create workspace"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </Modal>
   );
 }
 

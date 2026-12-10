@@ -10,22 +10,25 @@ import {
 import { useEffect, useState } from "react";
 
 type Folder = Awaited<ReturnType<NonNullable<AppApi["workspaceFolders"]>["list"]>>[number];
+type DatabaseWorkspace = { id: string; name: string };
 const labels = { available: "Available", missing: "Missing", unavailable: "Unavailable" };
 
 export function WorkspacesPage() {
   const api = useApp().workspaceFolders;
   const [folders, setFolders] = useState<Folder[]>([]);
+  const [databases, setDatabases] = useState<DatabaseWorkspace[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("Loading workspaces…");
   useEffect(() => {
     let live = true;
-    api
-      ?.list()
-      .then((list) => {
+    if (!api) return;
+    Promise.all([api.list(), api.databaseWorkspaces?.list() ?? []])
+      .then(([list, savedDatabases]) => {
         if (live) {
           setFolders(list);
+          setDatabases(savedDatabases);
           setMessage("");
           setLoading(false);
         }
@@ -45,10 +48,10 @@ export function WorkspacesPage() {
   function refresh() {
     setBusy(true);
     setError(null);
-    return api!
-      .list()
-      .then((list) => {
+    return Promise.all([api!.list(), api!.databaseWorkspaces?.list() ?? []])
+      .then(([list, savedDatabases]) => {
         setFolders(list);
+        setDatabases(savedDatabases);
         setMessage("Workspace status updated.");
       })
       .catch(() => setError("Could not refresh workspaces. Try again."))
@@ -79,7 +82,7 @@ export function WorkspacesPage() {
           Refresh status
         </Button>
       }
-      description="Folders opened on this device. Removing an entry only forgets its location; it does not delete files. Missing folders may have been moved or be on a disconnected drive."
+      description="SQLite workspaces and Markdown folders on this device. You can remove a folder from this list and keep its files."
     >
       <p role="status" className="text-sm text-gray-500">
         {message}
@@ -90,6 +93,17 @@ export function WorkspacesPage() {
         </p>
       )}
       <SettingsCard>
+        {databases.map((workspace) => (
+          <SettingsListItem
+            key={workspace.id}
+            title={workspace.name}
+            note={
+              workspace.id === api.databaseWorkspaces?.currentId
+                ? "Current · SQLite workspace"
+                : "SQLite workspace"
+            }
+          />
+        ))}
         {folders.map((folder) => {
           const current = folder.id === api.currentId;
           return (
@@ -119,7 +133,7 @@ export function WorkspacesPage() {
             />
           );
         })}
-        {folders.length === 0 && !loading && !error && (
+        {folders.length === 0 && databases.length === 0 && !loading && !error && (
           <SettingsCardEmpty>No saved workspaces.</SettingsCardEmpty>
         )}
       </SettingsCard>

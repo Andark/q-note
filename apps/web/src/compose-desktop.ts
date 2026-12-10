@@ -60,6 +60,19 @@ export async function composeDesktop(
       },
     };
   }
+  if (injected.scope.kind === "database") {
+    const [backend, account] = await Promise.all([
+      createRemoteBackend(services),
+      info ? desktopAccount(client, info, injected) : null,
+    ]);
+    return {
+      platform: injected,
+      backend,
+      welcomeDocId: null,
+      local: null,
+      services: { about, ...(account ? { account } : {}) },
+    };
+  }
   if (injected.scope.kind !== "local") {
     if (info) throw new NoWorkspaceError(injected, client, info);
     throw new Error("This window has no folder");
