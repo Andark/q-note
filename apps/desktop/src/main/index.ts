@@ -77,7 +77,7 @@ app.setName("Q.Note");
 // Tests and the dev script point userData elsewhere so they never touch a real profile.
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));
 else
-  app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "q-note" : "q-note Dev"));
+  app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "QNote" : "QNote Dev"));
 
 // Windows: taskbar grouping, the jump list and notifications go by this id, which must be
 // electron-builder's appId (the installer's shortcut carries it). Development runs get their own.

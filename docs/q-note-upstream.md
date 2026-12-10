@@ -6,7 +6,7 @@ Q.Note builds on Lydie. Adopt useful upstream improvements while preserving the 
 
 | Area | Keep | Main locations |
 | --- | --- | --- |
-| Identity | Project/repository `q-note`; product **Q.Note**; app ID `com.qhouse.q-note`; scheme `q-note://`; macOS profile `~/Library/Application Support/q-note` (`q-note Dev` in development). Changes require an explicit migration decision. | `apps/desktop/electron-builder.config.ts`, `src/main/index.ts` and `src/shared/bootstrap.ts` within that app |
+| Identity | Project/repository `q-note`; product **Q.Note**; app ID `com.qhouse.q-note`; scheme `q-note://`; macOS profile `~/Library/Application Support/QNote` (`QNote Dev` in development). Changes require an explicit migration decision. | `apps/desktop/electron-builder.config.ts`, `src/main/index.ts` and `src/shared/bootstrap.ts` within that app |
 | Icons | Approved landscape artwork, light/dark variants, macOS rounded tile with transparent padding, and theme-aware Dock icon. Regenerate with `bun --filter=@lydie/desktop run build:icons`. | `apps/desktop/build/branding/`, desktop icon scripts |
 | Workspaces | Saved local folder paths/status, refresh, and file-preserving removal from history and the menu. Active workspace removal is disabled. Keep this feature in Q.Note for now. | `plugins/settings/src/pages/Workspaces.tsx`, plugin API/host, desktop folder handlers, account switcher |
 | SQLite workspaces | Keep SQLite workspaces alongside Markdown folders. The desktop picker creates and reopens them, the workspace menu switches between the two kinds, and Settings → Workspaces lists both. Each SQLite workspace has its own authoritative `workspaces/<workspace-id>/workspace.sqlite` and managed `blobs/` directory in Q.Note’s local app data. Keep the live database outside folders synced by iCloud Drive or other file sync services. | `apps/desktop/src/main/workspace-db.ts`, desktop window and state handling, `apps/web/src/DesktopStart.tsx`, `plugins/settings/src/pages/Workspaces.tsx` |
@@ -17,6 +17,10 @@ Q.Note builds on Lydie. Adopt useful upstream improvements while preserving the 
 
 Keep upstream licences, copyright, `@lydie/*` names and file formats. Rebranding does not create a
 hosted backend; validate server compatibility with our custom authentication Origin.
+
+The transition from the old `q-note` profile uses a fresh installation and explicit import.
+Export notes and attachments from the old app, then import the Markdown ZIP into a new SQLite
+workspace in the new app. Keep the old profile and source folder until the imported copy is verified.
 
 The image-paste fix now comes from upstream (#131). Keep our overlapping-paste/content/reload
 regression; the original proposal patch in `docs/bugs/` is historical, not something to reapply.
