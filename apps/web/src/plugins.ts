@@ -32,7 +32,7 @@ import { widgetsPlugin } from "@lydie/plugin-widgets";
 import { lazyPlugin } from "./lazy-plugin.ts";
 
 // Not out yet: loaded only for a Lydie admin (`AccountUser.admin`), and in the end-to-end builds.
-// Local builds can opt folder workspaces in with VITE_LYDIE_CHATS=1.
+// Local builds can opt desktop workspaces in with VITE_LYDIE_CHATS=1.
 // For everyone else they are not started and not listed in Settings → Plugins.
 const ADMIN_ONLY = new Set([chatsPlugin.id]);
 

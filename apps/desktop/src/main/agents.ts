@@ -1,5 +1,4 @@
-// Chats with agents in local-folder windows: the agents service (`@lydie/agents`) over the calling
-// window's vault. Each chat's agent gets an MCP server of its own on 127.0.0.1, with a token that
+// Chats with agents in local workspace windows, over the calling window's runtime. Each chat's agent gets an MCP server of its own on 127.0.0.1, with a token that
 // lives only in this process, so the folder's MCP toggle (Settings) is left as the person set it.
 // Electron-free so it is unit-tested directly.
 import { createHash, randomBytes } from "node:crypto";
@@ -16,8 +15,9 @@ import type {
 } from "@lydie/agents";
 import { agentsService } from "@lydie/agents/service";
 import type { AgentsServiceContract } from "@lydie/agents/service";
-import type { LydieEvent } from "@lydie/contract";
+import type { LydieEvent, McpWorkspaceRef } from "@lydie/contract";
 import { PlatformError } from "@lydie/platform";
+import type { Runtime } from "@lydie/runtime";
 import { z } from "zod";
 
 import type { ServiceCaller, ServiceRegistry } from "./services.ts";
@@ -55,16 +55,19 @@ export function agentsFromEnv(value: string | undefined): AgentDef[] | undefined
   return parsed.data.map(({ env, ...agent }) => ({ ...agent, ...(env ? { env } : {}) }));
 }
 
-export type StartMcp = (host: VaultHost, token: string) => Promise<Omit<ChatMcp, "token">>;
+type ChatWorkspace = {
+  runtime: Runtime;
+  workspace: McpWorkspaceRef;
+  backend: VaultHost["backend"];
+  subscribe: (listener: (events: readonly LydieEvent[]) => void) => () => void;
+};
 
-// The MCP SDK and its HTTP server load with the first chat (`@lydie/mcp-local` is a chunk).
-export const startChatMcp: StartMcp = async (host, token) => {
-  const { startHttpMcp, vaultWorkspace } = await import("@lydie/mcp-local");
-  const server = await startHttpMcp({
-    runtime: host.vault.runtime,
-    workspace: vaultWorkspace(host.vault),
-    token,
-  });
+type StartMcp = (host: ChatWorkspace, token: string) => Promise<Omit<ChatMcp, "token">>;
+
+// Each chat gets its own server and bearer token, bound to the workspace's runtime.
+const startChatMcp: StartMcp = async ({ runtime, workspace }, token) => {
+  const { startHttpMcp } = await import("@lydie/mcp-local");
+  const server = await startHttpMcp({ runtime, workspace, token });
   return { url: server.url, sessions: () => server.sessions(), close: () => server.close() };
 };
 
@@ -101,19 +104,48 @@ export async function chatsDirectory(dataDir: string, folder: string): Promise<s
   return join(dataDir, "chats", hash);
 }
 
-export async function chatHost(
-  host: VaultHost,
+export async function chatHost(host: VaultHost, dataDir: string): Promise<ChatHost> {
+  return workspaceChatHost(
+    {
+      backend: host.backend,
+      runtime: host.vault.runtime,
+      workspace: { id: host.vault.workspaceId, name: basename(host.folder) },
+      subscribe: (listener) => host.vault.subscribe(listener),
+    },
+    host.folder,
+    await chatsDirectory(dataDir, host.folder),
+  );
+}
+
+export function databaseChatKey(workspaceId: string): string {
+  return `database:${workspaceId}`;
+}
+
+export function databaseChatHost(
+  host: Pick<ChatWorkspace, "backend" | "runtime" | "subscribe">,
+  workspace: McpWorkspaceRef,
   dataDir: string,
-  startMcp: StartMcp = startChatMcp,
+): Promise<ChatHost> {
+  return workspaceChatHost(
+    { ...host, workspace },
+    databaseChatKey(workspace.id),
+    join(dataDir, "chats", "database", workspace.id),
+  );
+}
+
+async function workspaceChatHost(
+  host: ChatWorkspace,
+  key: string,
+  directory: string,
 ): Promise<ChatHost> {
   const { createFileChatStore } = await import("@lydie/agents");
   return {
-    key: host.folder,
-    workspace: basename(host.folder),
-    store: createFileChatStore(await chatsDirectory(dataDir, host.folder)),
+    key,
+    workspace: host.workspace.name,
+    store: createFileChatStore(directory),
     async mcp() {
       const token = randomBytes(32).toString("base64url");
-      return { ...(await startMcp(host, token)), token };
+      return { ...(await startChatMcp(host, token)), token };
     },
     changes(listener) {
       // Whether a page is a collection, asked once per page: a page made in one is its row.
@@ -132,7 +164,7 @@ export async function chatHost(
       // In the order they happened, though some wait for that answer.
       let order: Promise<void> = Promise.resolve();
       let listening = true;
-      const off = host.vault.subscribe((events) => {
+      const off = host.subscribe((events) => {
         for (const event of events) {
           const change = workspaceChange(event);
           if (!change) continue;
@@ -198,8 +230,8 @@ export function optionsCache(file: string): NonNullable<AgentManagerOptions["opt
 export type Agents = {
   // Made on first use: nothing of `@lydie/agents` is evaluated before a chat is opened.
   manager(): Promise<AgentManager>;
-  // A folder's vault is closing: its agents stop first.
-  closeWorkspace(folder: string): Promise<void>;
+  // A workspace is closing: its agents stop first.
+  closeWorkspace(key: string): Promise<void>;
 };
 
 export function createAgents(options: {
@@ -224,8 +256,8 @@ export function createAgents(options: {
       );
       return manager;
     },
-    async closeWorkspace(folder) {
-      await (await manager)?.closeWorkspace(folder);
+    async closeWorkspace(key) {
+      await (await manager)?.closeWorkspace(key);
     },
   };
 }

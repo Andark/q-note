@@ -61,16 +61,17 @@ export async function composeDesktop(
     };
   }
   if (injected.scope.kind === "database") {
-    const [backend, account] = await Promise.all([
+    const [backend, account, agents] = await Promise.all([
       createRemoteBackend(services),
       info ? desktopAccount(client, info, injected) : null,
+      createAgentsApi(services),
     ]);
     return {
       platform: injected,
       backend,
       welcomeDocId: null,
       local: null,
-      services: { about, ...(account ? { account } : {}) },
+      services: { about, ...(account ? { account } : {}), ...(agents ? { agents } : {}) },
     };
   }
   if (injected.scope.kind !== "local") {

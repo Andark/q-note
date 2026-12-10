@@ -223,7 +223,7 @@ function otherDefs(defs: Record<string, JsonSchema>, name: string): JsonSchema[]
 }
 
 export type McpInstructionsOptions = {
-  // "local": a folder of Markdown files served by @lydie/mcp-local.
+  // "local": a workspace served on this device by @lydie/mcp-local.
   mode: "hosted" | "local";
   // The workspace tools default to, when the connection has one.
   workspace?: { id: string; name: string } | null;
@@ -247,7 +247,7 @@ export function mcpInstructions(options: McpInstructionsOptions): string {
   const { workspace } = options;
   return [
     options.mode === "local"
-      ? "Lydie: a folder of Markdown documents; every write lands on disk."
+      ? "Lydie: a local workspace of Markdown documents."
       : "Lydie: a hosted workspace of Markdown documents.",
     workspace
       ? `Workspace ${quotedName(workspace.name)} (${workspace.id}): tools default to it, so leave out workspaceId.`

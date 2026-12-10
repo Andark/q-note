@@ -333,3 +333,69 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
     await chats.getByRole("link", { name: "tool use please" }).waitFor({ state: "detached" });
   });
 });
+
+it.skipIf(!existsSync(webBuild))(
+  "edits an existing SQLite note through an agent chat",
+  async () => {
+    const dataDir = await realpath(await mkdtemp(join(tmpdir(), "q-note-e2e-sqlite-chat-")));
+    let instance: ElectronApplication | undefined;
+    try {
+      instance = await electron.launch({
+        executablePath: electronBinary,
+        args: [mainScript, "--new-window"],
+        env: launchEnv({
+          LYDIE_USER_DATA: dataDir,
+          LYDIE_WEB_DIST: webDist,
+          LYDIE_AGENTS: JSON.stringify([
+            {
+              id: "fake",
+              name: "Fake",
+              command: process.execPath,
+              args: [fakeAgent],
+              keyEnv: null,
+              signIn: "",
+            },
+          ]),
+        }),
+      });
+      const picker = await instance.firstWindow();
+      await picker.getByRole("button", { name: "New SQLite workspace…" }).click();
+      const dialog = picker.getByRole("dialog", { name: "New SQLite workspace" });
+      await dialog.getByRole("textbox", { name: "Workspace name" }).fill("Agent journal");
+      const opened = instance.waitForEvent("window");
+      await dialog.getByRole("button", { name: "Create workspace" }).click();
+      const workspace = await opened;
+      await workspace.getByTestId("app-shell").waitFor();
+
+      const noteId = await workspace.evaluate(async () => {
+        const { app } = (window as any).__lydie.host;
+        const note = await app.backend.ops.doc.create({
+          workspaceId: app.workspace.workspaceId,
+          title: "Imported note",
+          markdown: "A note.",
+        });
+        await app.runCommand("chats.new");
+        return note.id as string;
+      });
+      const view = workspace.locator("[data-testid=tab-view][data-focused]");
+      const message = view.getByRole("textbox", { name: "Message" });
+      await message.pressSequentially("rewrite @Im");
+      await view
+        .getByRole("listbox", { name: "Mention a page" })
+        .getByRole("option", { name: /Imported note/ })
+        .waitFor();
+      await message.press("Enter");
+      await message.press("Enter");
+      await view.getByText("I rewrote it.").waitFor({ timeout: 15000 });
+      const body = await workspace.evaluate(async (id) => {
+        const { app } = (window as any).__lydie.host;
+        return (await app.backend.ops.doc.get({ id })).body.markdown as string;
+      }, noteId);
+      expect(body).toContain("A note, rewritten to be longer than it was.");
+    } finally {
+      await instance?.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);

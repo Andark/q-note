@@ -21,7 +21,14 @@ import {
 } from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
-import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
+import {
+  agentsFromEnv,
+  chatHost,
+  createAgents,
+  databaseChatHost,
+  databaseChatKey,
+  registerAgentsService,
+} from "./agents.ts";
 import { createAppLock } from "./app-lock-system.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
@@ -76,8 +83,7 @@ app.setName("Q.Note");
 
 // Tests and the dev script point userData elsewhere so they never touch a real profile.
 if (process.env.LYDIE_USER_DATA) app.setPath("userData", resolve(process.env.LYDIE_USER_DATA));
-else
-  app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "QNote" : "QNote Dev"));
+else app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "QNote" : "QNote Dev"));
 
 // Windows: taskbar grouping, the jump list and notifications go by this id, which must be
 // electron-builder's appId (the installer's shortcut carries it). Development runs get their own.
@@ -319,6 +325,16 @@ async function start() {
     databases.set(workspace.id, opening);
     return opening;
   };
+  const closingDatabaseChats = new Map<string, Promise<void>>();
+  const stopDatabaseChats = (id: string) => {
+    const existing = closingDatabaseChats.get(id);
+    if (existing) return existing;
+    const closing = agents.closeWorkspace(databaseChatKey(id)).finally(() => {
+      closingDatabaseChats.delete(id);
+    });
+    closingDatabaseChats.set(id, closing);
+    return closing;
+  };
   const openDatabaseWorkspace = async (id: string) => {
     const workspace = store.databaseWorkspaces().find((item) => item.id === id);
     if (!workspace) throw new Error("Workspace not found");
@@ -471,6 +487,15 @@ async function start() {
       });
     },
     onClosed: (context) => {
+      const scope = context.scope;
+      if (
+        scope.kind === "database" &&
+        !windows?.all().some((window) => window.key === context.key)
+      ) {
+        void stopDatabaseChats(scope.workspace.id).catch((error: unknown) => {
+          console.error("[agents] could not close workspace chats", error);
+        });
+      }
       void vaults.release(context.id);
       void hosted.forget(context.id);
     },
@@ -494,6 +519,17 @@ async function start() {
     agents,
     async (caller) => {
       const context = windows?.all().find((c) => c.id === caller.windowId);
+      if (context?.scope.kind === "database") {
+        const { workspace } = context.scope;
+        await closingDatabaseChats.get(workspace.id);
+        const { host } = await databaseFor(workspace);
+        const current = await host.backend.query("workspace.get", { workspaceId: workspace.id });
+        return databaseChatHost(
+          host,
+          { id: workspace.id, name: current[0]?.name ?? workspace.name },
+          app.getPath("userData"),
+        );
+      }
       if (!context || context.scope.kind !== "local") noFolder();
       return chatHost(
         await vaults.acquireServing(context.scope.folder.id, context.id),
@@ -637,7 +673,14 @@ async function start() {
         ? Promise.all([
             vaults.closeAll(),
             hosted.closeAll(),
-            ...[...databases.values()].map(async (opening) => (await opening).host.close()),
+            ...[...databases.entries()].map(async ([id, opening]) => {
+              const { host } = await opening;
+              try {
+                await stopDatabaseChats(id);
+              } finally {
+                await host.close();
+              }
+            }),
           ]).then(() => console.info("[lydie] databases closed"))
         : null;
     quitting = Promise.allSettled([store.flush(), closingDatabases]).finally(() => app.quit());
