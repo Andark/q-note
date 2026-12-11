@@ -50,3 +50,5 @@ export * from "./operations/workspace.ts";
 export { createRegistry, operations } from "./registry.ts";
 export type { OperationId, Operations, Registry, RegistryOf } from "./registry.ts";
 export * from "./projections/index.ts";
+
+export type { PluginRecord } from "./operations/plugin-record.ts";

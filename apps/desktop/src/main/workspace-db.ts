@@ -35,7 +35,12 @@ export async function openSqliteWorkspace(options: OpenSqliteWorkspaceOptions) {
     await mkdir(directory, { recursive: true });
   }
 
-  const store = await openNodeStore({ path, mode: "local", workerUrl: unpackedAsar });
+  const store = await openNodeStore({
+    path,
+    mode: "local",
+    workerUrl: unpackedAsar,
+    workspacePluginRecords: true,
+  });
   try {
     const [workspace] = await store.query(queries.workspace(workspaceId));
     if (!workspace) {
@@ -60,7 +65,7 @@ export async function openSqliteWorkspace(options: OpenSqliteWorkspaceOptions) {
       runtime,
       blob,
       events,
-      info: { workspaceId, persistent: true },
+      info: { workspaceId, persistent: true, workspacePluginRecords: true },
     });
 
     let closing: Promise<void> | undefined;

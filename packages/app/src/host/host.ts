@@ -29,6 +29,7 @@ import type {
   TabInfo,
   TabTint,
   ToastOptions,
+  WorkspacePluginRecords,
 } from "@lydie/plugin-api";
 import { activeGroup, findTab, groupsOf } from "@lydie/runtime/layout";
 import type { LayoutAction, LayoutController } from "@lydie/runtime/layout";
@@ -745,12 +746,32 @@ export function createHost(options: HostOptions): Host {
       pluginId === "core" ? ALL_PERMISSIONS : (declared.get(pluginId) ?? []),
     );
     const scopedServices = scopeServices(services, granted);
+    const workspaceRecords: WorkspacePluginRecords | undefined = backend.info.workspacePluginRecords
+      ? {
+          list: (collection, documentId) =>
+            backend.execute("pluginRecord.list", { pluginId, collection, documentId }),
+          save: (collection, record) =>
+            backend.execute(
+              "pluginRecord.save",
+              { ...record, pluginId, collection },
+              { history: false },
+            ),
+          async remove(collection, id) {
+            await backend.execute(
+              "pluginRecord.remove",
+              { pluginId, collection, id },
+              { history: false },
+            );
+          },
+        }
+      : undefined;
     return {
       ...shared,
       get linkClicks() {
         return links ? "browser" : "app";
       },
       ...(granted.has("device") ? device : {}),
+      ...(workspaceRecords ? { workspaceRecords } : {}),
       storage: { ...storageArea(pluginStoragePrefix(pluginId)), shared: sharedStorage },
       ...(scopedServices ? { services: scopedServices } : {}),
       plugins: granted.has("plugins")

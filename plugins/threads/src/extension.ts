@@ -3,11 +3,22 @@ import type { ThreadAnchor, ThreadKind } from "@lydie/plugin-api";
 // View state only. Threads arrive in meta-only transactions (nothing is saved or synced by
 // this), and a passage follows edits through the transaction's mapping; a thread whose passage
 // is not known (new, or its text was replaced wholesale) is looked up again by its quote.
-import { Decoration, DecorationSet, Extension, Plugin, PluginKey } from "@lydie/plugin-api/editor";
-import type { EditorState, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
-
-import { docText, rangeOf } from "./text.ts";
-import type { DocText, Range } from "./text.ts";
+import {
+  Decoration,
+  DecorationSet,
+  docText,
+  Extension,
+  Plugin,
+  PluginKey,
+  rangeOf,
+} from "@lydie/plugin-api/editor";
+import type {
+  DocText,
+  EditorState,
+  ProseMirrorNode,
+  Range,
+  Transaction,
+} from "@lydie/plugin-api/editor";
 
 export type Marked = { id: string; kind: ThreadKind; anchor: ThreadAnchor };
 

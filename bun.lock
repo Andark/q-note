@@ -70,6 +70,7 @@
         "@lydie/plugin-databases": "workspace:*",
         "@lydie/plugin-document-tree": "workspace:*",
         "@lydie/plugin-editor-view": "workspace:*",
+        "@lydie/plugin-english-words": "workspace:*",
         "@lydie/plugin-feedback": "workspace:*",
         "@lydie/plugin-home": "workspace:*",
         "@lydie/plugin-import-markdown": "workspace:*",
@@ -610,6 +611,23 @@
     },
     "plugins/editor-view": {
       "name": "@lydie/plugin-editor-view",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
+    "plugins/english-words": {
+      "name": "@lydie/plugin-english-words",
       "version": "0.0.0",
       "dependencies": {
         "@lydie/plugin-api": "workspace:*",
@@ -1263,6 +1281,8 @@
     "@lydie/plugin-document-tree": ["@lydie/plugin-document-tree@workspace:plugins/document-tree"],
 
     "@lydie/plugin-editor-view": ["@lydie/plugin-editor-view@workspace:plugins/editor-view"],
+
+    "@lydie/plugin-english-words": ["@lydie/plugin-english-words@workspace:plugins/english-words"],
 
     "@lydie/plugin-feedback": ["@lydie/plugin-feedback@workspace:plugins/feedback"],
 

@@ -6,7 +6,7 @@
 // plugins builds on (asking the person to grant the declared permissions). Untrusted code would
 // need a different mechanism for UI contributions (React components, editor extensions), which
 // run in the page itself.
-import type { ChildEntry, OperationId, TabPath, TabState } from "@lydie/contract";
+import type { ChildEntry, OperationId, PluginRecord, TabPath, TabState } from "@lydie/contract";
 import type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie/editor";
 import type {
   AppLock,
@@ -575,6 +575,8 @@ export type AppApi = {
     };
     forget(id: string): Promise<void>;
   };
+  // Present for managed SQLite workspaces. The host supplies the plugin ID on every call.
+  readonly workspaceRecords?: WorkspacePluginRecords;
   // Per-device key/value storage for plugin preferences and usage stats (JSON values), the
   // plugin's own: its keys cannot meet another plugin's (stored as `plugin:<plugin id>:<key>`).
   storage: PluginStorage & {
@@ -588,6 +590,20 @@ export type AppApi = {
   // The built-in plugins and whether each is on (per device; changes apply on reopen).
   // `setEnabled` needs the "plugins" permission and throws without it.
   readonly plugins?: PluginsApi;
+};
+
+/** Durable records scoped to the calling plugin and the open workspace. */
+export type WorkspacePluginRecords = {
+  // Omit documentId for the full collection, or pass null for workspace-level entries.
+  list(collection: string, documentId?: string | null): Promise<PluginRecord[]>;
+  // An omitted ID creates a record. An existing ID updates that record in place.
+  save(
+    collection: string,
+    record: Pick<PluginRecord, "documentId" | "schemaVersion" | "data"> & {
+      id?: string;
+    },
+  ): Promise<PluginRecord>;
+  remove(collection: string, id: string): Promise<void>;
 };
 
 export type PluginStorage = {

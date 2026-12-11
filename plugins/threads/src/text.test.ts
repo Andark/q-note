@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { anchorAt, docText, rangeOf } from "./text.ts";
+import { anchorAt, docText, rangeOf } from "@lydie/plugin-api/editor";
 
 // Just enough of a ProseMirror node for `docText`: paragraphs of text, and one inline atom.
 type Inline = string | { atom: string };

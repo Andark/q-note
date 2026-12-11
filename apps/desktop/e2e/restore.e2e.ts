@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import type { LocalBackend } from "@lydie/app/backend";
 import type { Platform, WorkspaceScope } from "@lydie/platform";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Page } from "playwright-core";
@@ -18,6 +19,18 @@ import { poll } from "./poll.ts";
 const electronBinary = createRequire(import.meta.url)("electron") as string;
 const mainScript = resolve(import.meta.dirname, "../out/main/index.js");
 const webDist = resolve(import.meta.dirname, "../../web/.e2e/desktop");
+
+type TestWindow = {
+  __lydie: {
+    host: {
+      app: {
+        backend: Pick<LocalBackend, "ops">;
+        workspace: { workspaceId: string };
+        openDoc: (id: string) => void;
+      };
+    };
+  };
+};
 
 let base: string;
 let folder: string;
@@ -126,6 +139,99 @@ describe.skipIf(!existsSync(join(webDist, "index.html")))("reopening the last wo
     await switchedPage.getByTestId("app-shell").waitFor();
     expect(await scopeOf(switchedPage)).toEqual(scope);
     await quit();
+  }, 60_000);
+
+  it("reviews an article’s English Words after reopening the desktop app", async () => {
+    const sourceEnv = env;
+    env = { ...env, LYDIE_USER_DATA: join(base, "words-profile") };
+    try {
+      const picker = await launch(["--new-window"]);
+      await picker.getByRole("button", { name: "New SQLite workspace…" }).click();
+      const create = picker.getByRole("dialog", { name: "New SQLite workspace" });
+      await create.getByRole("textbox", { name: "Workspace name" }).fill("Reading");
+      const opened = app!.waitForEvent("window");
+      await create.getByRole("button", { name: "Create workspace" }).click();
+      const first = await opened;
+      await first.getByTestId("app-shell").waitFor();
+      const articleId = await first.evaluate(async () => {
+        const { app } = (window as unknown as TestWindow).__lydie.host;
+        const note = await app.backend.ops.doc.create({
+          workspaceId: app.workspace.workspaceId,
+          title: "An article",
+          markdown: "Water looks plentiful. We often take clean water for granted. It matters.",
+        });
+        app.openDoc(note.id);
+        return note.id;
+      });
+      const paragraph = first.locator(".tiptap").getByText(/^Water looks plentiful/);
+      await paragraph.click();
+      await paragraph.evaluate((element) => {
+        const node = element.firstChild!;
+        const phrase = "take clean water for granted";
+        const start = node.textContent!.indexOf(phrase);
+        if (start < 0) throw new Error("The selected passage is missing");
+        const range = new Range();
+        range.setStart(node, start);
+        range.setEnd(node, start + phrase.length);
+        const selection = window.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+      });
+      await first.getByRole("button", { name: "Save word or phrase", exact: true }).click();
+      const save = first.getByRole("dialog", { name: "Save word or phrase" });
+      await save.getByText("We often take clean water for granted.", { exact: true }).waitFor();
+      await save
+        .getByRole("textbox", { name: "Word or phrase", exact: true })
+        .fill("take for granted");
+      const phonetic = "/teɪk fər ˈɡræntɪd/";
+      await save.getByRole("textbox", { name: /Phonetic notation/ }).fill(phonetic);
+      await save.getByRole("textbox", { name: /Meaning or translation/ }).fill("认为……理所当然");
+      await save.getByRole("button", { name: "Save", exact: true }).click();
+      await save.waitFor({ state: "detached" });
+      await first
+        .getByRole("button", { name: "take clean water for granted", exact: true })
+        .waitFor();
+      await quit();
+
+      const reopened = await launch();
+      await reopened.getByTestId("app-shell").waitFor();
+      await reopened.evaluate(
+        (id) => (window as unknown as TestWindow).__lydie.host.app.openDoc(id),
+        articleId,
+      );
+      await reopened.getByRole("button", { name: "English Words", exact: true }).click();
+      const review = reopened.getByRole("tabpanel", { name: "English Words", exact: true });
+      await review.getByRole("heading", { name: "take for granted" }).waitFor();
+      await review.getByText(phonetic, { exact: true }).waitFor();
+      await review.getByText("认为……理所当然", { exact: true }).waitFor();
+      const passage = reopened.getByRole("button", {
+        name: "take clean water for granted",
+        exact: true,
+      });
+      await passage.click();
+      const preview = reopened.getByRole("dialog", { name: "take for granted", exact: true });
+      await preview.getByText(phonetic, { exact: true }).waitFor();
+      await preview.getByText("认为……理所当然", { exact: true }).waitFor();
+      expect(await passage.evaluate((span) => getComputedStyle(span).textDecorationStyle)).toBe(
+        "dashed",
+      );
+      await reopened.keyboard.press("Escape");
+      await preview.waitFor({ state: "hidden" });
+      await passage.press("Enter");
+      await preview.waitFor();
+      await reopened.keyboard.press("Escape");
+      await preview.waitFor({ state: "hidden" });
+      await review.getByRole("button", { name: "Jump to passage" }).click();
+      expect(
+        await poll(
+          () => reopened.evaluate(() => window.getSelection()?.toString()),
+          (selection) => selection === "take clean water for granted",
+        ),
+      ).toBe("take clean water for granted");
+    } finally {
+      await quit();
+      env = sourceEnv;
+    }
   }, 60_000);
 
   it("backs up and restores a SQLite workspace through Settings", async () => {

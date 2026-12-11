@@ -7,6 +7,7 @@ import { databaseHandlers } from "./database.ts";
 import { docHandlers } from "./doc.ts";
 import { historyHandlers } from "./history.ts";
 import { inboxHandlers } from "./inbox.ts";
+import { pluginRecordHandlers } from "./plugin-record.ts";
 import { templateHandlers } from "./template.ts";
 import { threadHandlers } from "./thread.ts";
 import { trashHandlers } from "./trash.ts";
@@ -18,6 +19,7 @@ export const coreHandlers: Handlers<Operations> = {
   ...trashHandlers,
   ...attachmentHandlers,
   ...threadHandlers,
+  ...pluginRecordHandlers,
   ...historyHandlers,
   ...activityHandlers,
   ...databaseHandlers,

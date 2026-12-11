@@ -5,7 +5,7 @@
 // a small avatar marker that opens its card over the page.
 import { Portal } from "@lydie/plugin-api";
 import type { Thread } from "@lydie/plugin-api";
-import type { Editor } from "@lydie/plugin-api/editor";
+import type { Editor, Range } from "@lydie/plugin-api/editor";
 import { FloatingCard, WithTooltip } from "@lydie/plugin-api/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -14,7 +14,6 @@ import { threadsState } from "./extension.ts";
 import { CARD_WIDTH, marginGeometry, stack } from "./margin.ts";
 import type { MarginGeometry } from "./margin.ts";
 import { authorOf } from "./people.ts";
-import type { Range } from "./text.ts";
 import { AuthorAvatar, ThreadCard, useAuthors } from "./ThreadCard.tsx";
 
 const GAP = 8;

@@ -336,4 +336,5 @@ export const PLAIN_TABLES = [
   "doc_conflicts",
   "device_layouts",
   "document_versions",
+  "plugin_records",
 ] as const;

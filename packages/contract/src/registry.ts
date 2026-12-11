@@ -78,6 +78,11 @@ import {
   historyUndoSession,
 } from "./operations/history.ts";
 import { inboxCapture } from "./operations/inbox.ts";
+import {
+  pluginRecordList,
+  pluginRecordRemove,
+  pluginRecordSave,
+} from "./operations/plugin-record.ts";
 import { templateInstall } from "./operations/template.ts";
 import {
   threadCreate,
@@ -206,6 +211,9 @@ export const operations = createRegistry(
   workspaceExport,
   templateInstall,
   inboxCapture,
+  pluginRecordList,
+  pluginRecordSave,
+  pluginRecordRemove,
 );
 
 export type Operations = typeof operations;

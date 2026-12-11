@@ -235,6 +235,8 @@ function toUpload(row: Record<string, unknown>): AttachmentUpload {
 }
 
 export type CreateStoreOptions = {
+  // Enabled by the managed desktop workspace, whose database is the source of truth.
+  workspacePluginRecords?: boolean;
   // Applied to `watch`/`live`/`liveView` when not given per query (see WatchOptions).
   watchThrottleMs?: number;
   // The history journal (agent sessions, session undo) keeps this much; pruned after open
@@ -470,7 +472,10 @@ export async function createStore(
     db,
     mode,
     ports: {
-      db: createDbPort(db, { uploadQueue: mode === "synced" }),
+      db: createDbPort(db, {
+        uploadQueue: mode === "synced",
+        workspacePluginRecords: mode === "local" && options.workspacePluginRecords === true,
+      }),
       search: createSearchPort(db),
     },
 

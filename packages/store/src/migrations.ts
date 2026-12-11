@@ -255,6 +255,26 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     },
   },
+  {
+    version: 13,
+    name: "workspace plugin records",
+    async up(tx) {
+      await tx.execute(`CREATE TABLE IF NOT EXISTS plugin_records (
+        plugin_id TEXT NOT NULL,
+        collection TEXT NOT NULL,
+        record_id TEXT NOT NULL,
+        document_id TEXT,
+        schema_version INTEGER NOT NULL,
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (plugin_id, collection, record_id)
+      )`);
+      await tx.execute(
+        "CREATE INDEX IF NOT EXISTS plugin_records_document ON plugin_records (document_id, plugin_id, collection, created_at DESC, record_id DESC)",
+      );
+    },
+  },
 ];
 
 // Plain tables that name ids (the derived ones are rebuilt instead).

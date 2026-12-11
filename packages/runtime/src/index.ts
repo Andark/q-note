@@ -66,3 +66,5 @@ export type { SnapshotOptions, VersionRecord, VersionStore } from "./versions.ts
 export type * from "./ports.ts";
 export * from "./database/index.ts";
 export { definitionOf, queryView, requireDatabase } from "./handlers/database.ts";
+
+export type { PluginRecordsRead, PluginRecordsWrite } from "./ports.ts";

@@ -37,6 +37,7 @@ import type {
 } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
+import { pluginRecords } from "./plugin-records.ts";
 import {
   backlinks,
   blockBacklinks,
@@ -383,6 +384,7 @@ function docsWrite(tx: LockContext): DocsWrite {
       await tx.execute(`DELETE FROM yjs_updates WHERE doc_id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM yjs_snapshots WHERE id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM doc_conflicts WHERE id IN ${each}`, [list]);
+      await tx.execute(`DELETE FROM plugin_records WHERE document_id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM document_versions WHERE document_id IN ${each}`, [list]);
       await tx.execute(`DELETE FROM documents WHERE id IN ${each}`, [list]);
     },
@@ -1100,8 +1102,9 @@ function operationLog(tx: LockContext, enabled: boolean): OperationLog {
   };
 }
 
-function readApi(tx: LockContext): DbRead {
+function readApi(tx: LockContext, options: DbPortOptions): DbRead {
   return {
+    ...(options.workspacePluginRecords ? { pluginRecords: pluginRecords(tx) } : {}),
     docs: docsRead(tx),
     bodies: bodiesRead(tx),
     links: linksRead(tx),
@@ -1120,16 +1123,18 @@ export type DbPortOptions = {
   // Append applied operations to the upload queue (`operation_log`). Default true; a local-only
   // store (no sync peer, `mode: "local"`) turns it off.
   uploadQueue?: boolean;
+  workspacePluginRecords?: boolean;
 };
 
 export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions = {}): Db {
   const uploadQueue = options.uploadQueue ?? true;
   return {
-    read: (fn) => db.readTransaction((tx) => fn(readApi(tx))),
+    read: (fn) => db.readTransaction((tx) => fn(readApi(tx, options))),
     write: (fn) =>
       db.writeTransaction((tx) => {
         let savepoints = 0;
         const api: DbTx = {
+          ...(options.workspacePluginRecords ? { pluginRecords: pluginRecords(tx) } : {}),
           docs: { ...docsRead(tx), ...docsWrite(tx) },
           bodies: { ...bodiesRead(tx), ...bodiesWrite(tx) },
           links: { ...linksRead(tx), ...linksWrite(tx) },

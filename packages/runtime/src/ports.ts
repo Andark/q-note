@@ -18,6 +18,7 @@ import type {
   Link,
   LydieEvent,
   OutgoingLink,
+  PluginRecord,
   SchemaRewrite,
   SearchHit,
   ThreadRow,
@@ -389,7 +390,19 @@ export type DatabasesWrite = {
   nextUniqueId?(databaseId: string, key: string): Promise<number>;
 };
 
+export type PluginRecordsRead = {
+  // Omit the document to list the collection. Null lists workspace-level records.
+  list(pluginId: string, collection: string, documentId?: string | null): Promise<PluginRecord[]>;
+  get(pluginId: string, collection: string, id: string): Promise<PluginRecord | null>;
+};
+
+export type PluginRecordsWrite = {
+  save(pluginId: string, collection: string, record: PluginRecord): Promise<void>;
+  remove(pluginId: string, collection: string, id: string): Promise<void>;
+};
+
 export type DbRead = {
+  pluginRecords?: PluginRecordsRead;
   docs: DocsRead;
   bodies: BodiesRead;
   links: LinksRead;
@@ -406,6 +419,7 @@ export type DbRead = {
 };
 
 export type DbTx = {
+  pluginRecords?: PluginRecordsRead & PluginRecordsWrite;
   docs: DocsRead & DocsWrite;
   bodies: BodiesRead & BodiesWrite;
   links: LinksRead & LinksWrite;

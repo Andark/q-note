@@ -1,6 +1,6 @@
 import { assembleThreads, useDeviceSetting, useOps, useQuery } from "@lydie/plugin-api";
 import type { EditorOverlayProps } from "@lydie/plugin-api";
-import { TextSelection, useEditorState } from "@lydie/plugin-api/editor";
+import { anchorAt, docText, TextSelection, useEditorState } from "@lydie/plugin-api/editor";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
@@ -19,7 +19,6 @@ import {
   SHOWN_KEY,
   subscribe,
 } from "./store.ts";
-import { anchorAt, docText } from "./text.ts";
 import { Composer } from "./ThreadCard.tsx";
 
 // How long after the last local edit a moved passage is saved as its thread's anchor.

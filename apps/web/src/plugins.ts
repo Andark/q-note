@@ -7,6 +7,7 @@ import { connectorsPlugin } from "@lydie/plugin-connectors";
 import { databasesPlugin } from "@lydie/plugin-databases";
 import { documentTreePlugin } from "@lydie/plugin-document-tree";
 import { editorViewPlugin } from "@lydie/plugin-editor-view";
+import { englishWordsPlugin } from "@lydie/plugin-english-words";
 import { feedbackPlugin } from "@lydie/plugin-feedback";
 import { homePlugin } from "@lydie/plugin-home";
 import { importMarkdownPlugin } from "@lydie/plugin-import-markdown";
@@ -113,6 +114,7 @@ export const plugins: PluginDef[] = [
   slashMenuPlugin,
   outlinePlugin,
   threadsPlugin,
+  englishWordsPlugin,
   mdxComponentsPlugin,
   mermaidPlugin,
   widgetsPlugin,

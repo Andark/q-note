@@ -77,3 +77,6 @@ export type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie
 // Threads: rows to threads, authorship, and finding a quoted passage in a text.
 export { assembleThreads, describeQuote, findQuote, sameAuthor } from "@lydie/contract";
 export type { Thread, ThreadAnchor, ThreadKind, ThreadReply, ThreadRow } from "@lydie/contract";
+
+export type { PluginRecord } from "@lydie/contract";
+export type { WorkspacePluginRecords } from "./plugin.ts";

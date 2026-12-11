@@ -428,6 +428,18 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
 4. Data: `useQuery` for reads (never the full tree), `useOps()` for writes, `useTabState` for anything
    that must survive tab switches, eviction and restarts.
 
+For plugin-owned workspace data in a managed desktop workspace, use `app.workspaceRecords`.
+The host supplies the plugin ID and stores records in the shared `plugin_records` table. A
+collection name groups one kind of record within the plugin, such as English Words' `entries`.
+Plugins validate their own JSON payloads and use `schemaVersion` to read older data. Pass a
+document ID to list that article's records, `null` for records without a document, or omit the
+filter to list the collection. Saves without an ID create records. Saves with an ID update the
+existing record and keep its document association.
+
+These records are included in SQLite workspace backups. They stay when a plugin is disabled and
+are removed with a document only when it is permanently purged. This API is for trusted built-in
+plugins. It does not provide a sandbox or cloud sync.
+
 ## Tests
 
 `bun test` (DOM preload: `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`). The shared property

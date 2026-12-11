@@ -1,10 +1,10 @@
 // The editor's document as one plain text, with the document position of every character, so a
-// thread's anchor (a quote and the text around it) can be found in it and a selection turned into
+// passage's anchor (a quote and the text around it) can be found in it and a selection turned into
 // one. Blocks are joined by a line break, as in the text the anchors were taken from.
-import { describeQuote, findQuote } from "@lydie/plugin-api";
-import type { ThreadAnchor } from "@lydie/plugin-api";
-import { wikiLinkLabel } from "@lydie/plugin-api/editor";
-import type { ProseMirrorNode, WikiLinkAttrs } from "@lydie/plugin-api/editor";
+import { describeQuote, findQuote } from "@lydie/contract";
+import type { QuoteRange, ThreadAnchor } from "@lydie/contract";
+import { wikiLinkLabel } from "@lydie/editor";
+import type { ProseMirrorNode, WikiLinkAttrs } from "@lydie/editor";
 
 export type DocText = {
   text: string;
@@ -67,11 +67,16 @@ export function rangeOf(text: DocText, anchor: ThreadAnchor): Range | null {
 
 // The anchor for a range of the document (a selection), or null when it holds no text.
 export function anchorAt(text: DocText, range: Range): ThreadAnchor | null {
+  const offsets = offsetsOf(text, range);
+  return offsets ? describeQuote(text.text, offsets) : null;
+}
+
+export function offsetsOf(text: DocText, range: Range): QuoteRange | null {
   let start = text.starts.findIndex((pos, i) => pos >= range.from && text.ends[i]! <= range.to);
   if (start === -1) return null;
   let end = start;
   while (end < text.text.length && text.ends[end]! <= range.to) end++;
   while (start < end && /\s/.test(text.text[start]!)) start++;
   while (end > start && /\s/.test(text.text[end - 1]!)) end--;
-  return start < end ? describeQuote(text.text, { start, end }) : null;
+  return start < end ? { start, end } : null;
 }

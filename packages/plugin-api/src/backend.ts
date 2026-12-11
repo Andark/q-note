@@ -359,6 +359,7 @@ export type BackendInfo = {
   persistent: boolean;
   // In memory on purpose (the marketing site's try-out), whose window says so itself.
   ephemeral?: boolean;
+  workspacePluginRecords?: boolean;
   // The Getting started page created when this workspace was first opened, for the window to open.
   welcomeDocId?: string | null;
 };

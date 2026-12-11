@@ -44,3 +44,34 @@ test("a note and its attached image survive closing and reopening a managed work
     }
   }
 });
+
+test("plugin records are isolated by plugin and article", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "q-note-plugin-records-"));
+  const workspaceId = randomUUID();
+  let host: Awaited<ReturnType<typeof openSqliteWorkspace>> | undefined;
+  try {
+    host = await openSqliteWorkspace({ dataDir, workspaceId, name: "Reading" });
+    const { doc, pluginRecord } = host.backend.ops;
+    const first = await doc.create({ workspaceId, title: "First article" });
+    const other = await doc.create({ workspaceId, title: "Another article" });
+    const collection = { pluginId: "english-words", collection: "entries" };
+    const content = { documentId: first.id, schemaVersion: 1, data: { phrase: "call it a day" } };
+    const saved = await pluginRecord.save({ ...collection, ...content });
+    const unrelated = { ...collection, pluginId: "travel" };
+    expect(await pluginRecord.list({ ...unrelated, documentId: first.id })).toEqual([]);
+    expect(await pluginRecord.list({ ...collection, documentId: other.id })).toEqual([]);
+    await expect(
+      pluginRecord.save({ ...unrelated, ...content, id: saved.id }),
+    ).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await pluginRecord.remove({ ...unrelated, id: saved.id });
+    expect(await pluginRecord.list({ ...collection, documentId: first.id })).toEqual([saved]);
+  } finally {
+    try {
+      await host?.close();
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  }
+});

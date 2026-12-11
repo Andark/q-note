@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { backupWorkspace, restoreWorkspace } from "./workspace-backup.ts";
 import { openSqliteWorkspace } from "./workspace-db.ts";
 
-test("an open workspace backup restores its notes, cover and inline photo with the original IDs", async () => {
+test("an open workspace backup restores its notes, photos and plugin records with the original IDs", async () => {
   const base = await mkdtemp(join(tmpdir(), "q-note-backup-"));
   const source = join(base, "source");
   const target = join(base, "target");
@@ -42,7 +42,15 @@ test("an open workspace backup restores its notes, cover and inline photo with t
     const markdown = `Morning hike.\n\n![Photo](attachment:${photo.id})`;
     await ops.doc.updateBody({ id: child.id, markdown });
 
+    const collection = { pluginId: "english-words", collection: "entries" };
+    const word = await ops.pluginRecord.save({
+      ...collection,
+      documentId: child.id,
+      schemaVersion: 1,
+      data: { phrase: "hike", exampleSentence: "Morning hike.", meaning: "远足" },
+    });
     const backup = await backupWorkspace(source, workspaceId, base);
+    await ops.pluginRecord.remove({ ...collection, id: word.id });
     await ops.doc.updateBody({ id: child.id, markdown: "Edited after the backup" });
 
     expect(await restoreWorkspace(target, backup)).toEqual({
@@ -60,6 +68,9 @@ test("an open workspace backup restores its notes, cover and inline photo with t
     const childCopy = await restored.backend.ops.doc.get({ id: child.id });
     expect(childCopy.document.parentId).toBe(parent.id);
     expect(childCopy.body?.markdown).toBe(markdown);
+    expect(
+      await restored.backend.ops.pluginRecord.list({ ...collection, documentId: child.id }),
+    ).toEqual([word]);
     const restoredCover = await restored.backend.ops.attachment.get({ id: cover.id });
     expect(restoredCover).toMatchObject({ filename: "cover.png", documentId: parent.id });
     const restoredPhoto = await restored.backend.ops.attachment.get({ id: photo.id });
